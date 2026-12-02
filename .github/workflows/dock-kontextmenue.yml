@@ -1,0 +1,50 @@
+# Echtes Dock-Rechtsklickmenue eines LAUFENDEN Programms fotografieren -- Daniel 02.12.2026: "Bilder
+# vom Leih-Mac" (Frage, ob unser Menue nach oben statt unten oeffnet, und wie der Inhalt bei einem
+# LAUFENDEN Programm aussieht -- die vorhandene Aufnahme 05-dock-menue.dunkel.png zeigt nur Safari
+# NICHT laufend: "Options >" + "Open", kein "Quit"). Nur lesen/fotografieren, keine Geheimnisse.
+name: Dock-Kontextmenue
+on:
+  workflow_dispatch:
+jobs:
+  bilder:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - name: Einrichten (Deutsch, 1920x1080, dunkel)
+        run: |
+          brew install displayplacer >/dev/null 2>&1 || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          sudo defaults write /Library/Preferences/.GlobalPreferences AppleLanguages -array de-DE en-US || true
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || displayplacer "id:$ID res:1920x1080" || true
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || defaults write -g AppleInterfaceStyle Dark
+          killall Finder Dock SystemUIServer ControlCenter NotificationCenter 2>/dev/null || true
+          sleep 6
+          mkdir -p $HOME/aus
+      - name: Safari starten (damit das Dock-Symbol LAEUFT) und Rechtsklickmenue fotografieren
+        run: |
+          open -a Safari
+          sleep 6
+          screencapture -x $HOME/aus/dock-laufend-vorher.png
+          osascript -e 'tell application "System Events" to tell process "Dock" to perform action "AXShowMenu" of (first UI element of list 1 whose name is "Safari")'
+          sleep 2
+          screencapture -x $HOME/aus/dock-laufend-menue-vollbild.png
+          screencapture -x -R0,700,1920,380 $HOME/aus/dock-laufend-menue-ausschnitt.png
+          osascript -e 'tell application "System Events" to key code 53'
+          sleep 1
+      - name: Zweites Programm (TextEdit) fuer eine zweite Probe
+        run: |
+          open -a TextEdit
+          sleep 6
+          osascript -e 'tell application "System Events" to tell process "Dock" to perform action "AXShowMenu" of (first UI element of list 1 whose name is "TextEdit")'
+          sleep 2
+          screencapture -x $HOME/aus/dock-laufend-menue-textedit.png
+          osascript -e 'tell application "System Events" to key code 53'
+          sleep 1
+          ls -la $HOME/aus
+      - name: Hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dock-kontextmenue
+          path: ~/aus

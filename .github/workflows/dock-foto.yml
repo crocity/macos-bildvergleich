@@ -1,0 +1,47 @@
+# Frisches, echtes Dock-Foto vom Leih-Mac (macOS 27), dunkel UND hell, fuer den KWin-Aurorae-Umbau.
+# Daniel 02.12.2026: "verbinde dich zum github leih mac und mach neue, diese mal merk den Pfad".
+name: Dock-Foto
+on:
+  workflow_dispatch:
+jobs:
+  bilder:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - name: Einrichten (Deutsch, 1920x1080)
+        run: |
+          brew install displayplacer >/dev/null 2>&1 || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || displayplacer "id:$ID res:1920x1080" || true
+          mkdir -p $HOME/aus
+      - name: Dunkel fotografieren
+        run: |
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'
+          killall Finder Dock SystemUIServer ControlCenter NotificationCenter 2>/dev/null || true
+          sleep 6
+          screencapture -x "$HOME/aus/dock-dunkel-vollbild.png"
+          screencapture -x -R0,900,1920,180 "$HOME/aus/dock-dunkel-streifen.png" || true
+      - name: Hell fotografieren
+        run: |
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false'
+          killall Finder Dock SystemUIServer ControlCenter NotificationCenter 2>/dev/null || true
+          sleep 6
+          screencapture -x "$HOME/aus/dock-hell-vollbild.png"
+          screencapture -x -R0,900,1920,180 "$HOME/aus/dock-hell-streifen.png" || true
+      - name: Fenster mit Titelleiste (Ampeln) dunkel + hell
+        run: |
+          osascript -e 'tell application "TextEdit" to activate' -e 'tell application "TextEdit" to make new document'
+          sleep 2
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'
+          killall Finder SystemUIServer 2>/dev/null || true
+          sleep 4
+          screencapture -x -R0,0,400,120 "$HOME/aus/ampeln-dunkel.png" || true
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false'
+          sleep 4
+          screencapture -x -R0,0,400,120 "$HOME/aus/ampeln-hell.png" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dock-fotos
+          path: ~/aus/*.png

@@ -1,8 +1,7 @@
-# Daniel 06.12.2026: Kontrollzentrum/Mitteilungen "scheint mit den Einstellungen verheiratet zu
-# sein" -- statt das fluechtige Panel per Blindklick zu treffen, direkt die Systemeinstellungen-Seiten
-# "Kontrollzentrum" und "Mitteilungen" fotografieren: dort stehen alle Funktionen/Optionen dauerhaft
-# und per normalem Fenster (System Events kann da UI-Elemente klicken, anders als beim ControlCenter-
-# Panel). Nur lesen/fotografieren, keine Geheimnisse.
+# 2. Fassung: statt eine geratene Verschachtelungstiefe zu treffen (scheiterte im 1. Lauf, -1719),
+# per "entire contents" JEDES Element im Fenster suchen, das den gesuchten Namen traegt, und das
+# direkt per AXPress klicken -- robust gegen die genaue Hierarchie dieser macOS-Fassung. Als eigene
+# Python-Hilfsdatei statt mehrzeiligem AppleScript in YAML (vermeidet Quoting-/YAML-Fallen).
 name: Einstellungen-Kontrollzentrum-Mitteilungen
 on:
   workflow_dispatch:
@@ -11,7 +10,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 25
     steps:
-      - name: Einrichten (Deutsch, 1920x1080, dunkel)
+      - name: Einrichten (Deutsch, 1920x1080, dunkel) + Klick-Helfer schreiben
         run: |
           brew install displayplacer >/dev/null 2>&1 || true
           defaults write -g AppleLanguages -array de-DE en-US
@@ -22,36 +21,54 @@ jobs:
           killall Finder Dock SystemUIServer ControlCenter NotificationCenter "System Settings" 2>/dev/null || true
           sleep 6
           mkdir -p $HOME/aus
-      - name: Systemeinstellungen oeffnen, Seitenleiste auslesen (fuer genaue Eintragsnamen)
+          cat > $HOME/klicke.applescript << 'APPLESCRIPT_ENDE'
+          on run argv
+            set zielName to item 1 of argv
+            tell application "System Events"
+              tell process "System Settings"
+                set alleElemente to entire contents of window 1
+                repeat with e in alleElemente
+                  try
+                    if (name of e is zielName) or (value of e as text is zielName) then
+                      perform action "AXPress" of e
+                      return "getroffen: " & zielName
+                    end if
+                  end try
+                end repeat
+              end tell
+            end tell
+            return "NICHT gefunden: " & zielName
+          end run
+          APPLESCRIPT_ENDE
+      - name: Systemeinstellungen oeffnen
         run: |
           open -a "System Settings"
           sleep 6
-          osascript -e 'tell application "System Events" to tell process "System Settings" to get name of every row of outline 1 of scroll area 1 of group 1 of window 1' > $HOME/aus/00-seitenleiste.txt 2>&1 || true
-          cat $HOME/aus/00-seitenleiste.txt
-          screencapture -x $HOME/aus/01-einstellungen-start.png
-      - name: Seite "Kontrollzentrum" oeffnen und fotografieren
+          screencapture -x $HOME/aus/01-start.png
+      - name: Kontrollzentrum anklicken und fotografieren
         run: |
-          osascript -e 'tell application "System Events" to tell process "System Settings" to click (first row of outline 1 of scroll area 1 of group 1 of window 1 whose name contains "Kontrollzentrum")' 2>&1 | tee -a $HOME/aus/00-seitenleiste.txt
+          osascript $HOME/klicke.applescript "Kontrollzentrum" > $HOME/aus/log-kontrollzentrum.txt 2>&1
+          cat $HOME/aus/log-kontrollzentrum.txt
           sleep 3
-          screencapture -x $HOME/aus/02-einstellungen-kontrollzentrum.png
-          osascript -e 'tell application "System Events" to tell process "System Settings" to get name of every UI element of group 1 of scroll area 1 of group 2 of splitter group 1 of window 1' >> $HOME/aus/00-seitenleiste.txt 2>&1 || true
-      - name: In "Kontrollzentrum"-Seite ganz nach unten scrollen (weitere Module) und fotografieren
+          screencapture -x $HOME/aus/02-kontrollzentrum.png
+      - name: Im Kontrollzentrum-Bereich nach unten scrollen
         run: |
-          osascript -e 'tell application "System Events" to tell process "System Settings" to scroll wheel event 1 window (window 1) at {960,600} with "1" clicks, direction -15' 2>&1 || \
-          osascript -e 'tell application "System Events" to key code 125 using {option down}' 2>&1 || true
+          osascript -e 'tell application "System Events" to tell process "System Settings" to scroll wheel event 1 window (window 1) at {1150,500} with "1" clicks, direction -20' 2>&1 || true
           sleep 2
-          screencapture -x $HOME/aus/03-einstellungen-kontrollzentrum-scroll.png
-      - name: Seite "Mitteilungen" oeffnen und fotografieren
+          screencapture -x $HOME/aus/03-kontrollzentrum-scroll.png
+      - name: Mitteilungen anklicken und fotografieren
         run: |
-          osascript -e 'tell application "System Events" to tell process "System Settings" to click (first row of outline 1 of scroll area 1 of group 1 of window 1 whose name contains "Mitteilungen")' 2>&1 | tee -a $HOME/aus/00-seitenleiste.txt
+          osascript $HOME/klicke.applescript "Mitteilungen" > $HOME/aus/log-mitteilungen.txt 2>&1
+          cat $HOME/aus/log-mitteilungen.txt
           sleep 3
-          screencapture -x $HOME/aus/04-einstellungen-mitteilungen.png
-      - name: In "Mitteilungen" eine einzelne App anklicken (Detail-/Kontextansicht je App)
+          screencapture -x $HOME/aus/04-mitteilungen.png
+      - name: Erste App-Zeile in Mitteilungen anklicken (Detailansicht)
         run: |
-          osascript -e 'tell application "System Events" to tell process "System Settings" to get name of every row of table 1 of scroll area 2 of group 1 of splitter group 1 of window 1' >> $HOME/aus/00-seitenleiste.txt 2>&1 || true
-          osascript -e 'tell application "System Events" to tell process "System Settings" to click (first row of table 1 of scroll area 2 of group 1 of splitter group 1 of window 1)' 2>&1 | tee -a $HOME/aus/00-seitenleiste.txt
+          osascript -e 'tell application "System Events" to tell process "System Settings" to get name of every row of table 1 of window 1' > $HOME/aus/05-app-liste.txt 2>&1 || true
+          cat $HOME/aus/05-app-liste.txt
+          osascript -e 'tell application "System Events" to tell process "System Settings" to click (row 1 of table 1 of window 1)' >> $HOME/aus/05-app-liste.txt 2>&1 || true
           sleep 3
-          screencapture -x $HOME/aus/05-einstellungen-mitteilungen-app-detail.png
+          screencapture -x $HOME/aus/06-mitteilungen-app-detail.png
       - name: Dateiliste
         if: always()
         run: ls -la $HOME/aus
@@ -59,5 +76,5 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: einstellungen-kontrollzentrum-mitteilungen
+          name: einstellungen-kontrollzentrum-mitteilungen2
           path: ~/aus

@@ -1,0 +1,63 @@
+# Daniel 06.12.2026: Kontrollzentrum/Mitteilungen "scheint mit den Einstellungen verheiratet zu
+# sein" -- statt das fluechtige Panel per Blindklick zu treffen, direkt die Systemeinstellungen-Seiten
+# "Kontrollzentrum" und "Mitteilungen" fotografieren: dort stehen alle Funktionen/Optionen dauerhaft
+# und per normalem Fenster (System Events kann da UI-Elemente klicken, anders als beim ControlCenter-
+# Panel). Nur lesen/fotografieren, keine Geheimnisse.
+name: Einstellungen-Kontrollzentrum-Mitteilungen
+on:
+  workflow_dispatch:
+jobs:
+  bilder:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - name: Einrichten (Deutsch, 1920x1080, dunkel)
+        run: |
+          brew install displayplacer >/dev/null 2>&1 || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          sudo defaults write /Library/Preferences/.GlobalPreferences AppleLanguages -array de-DE en-US || true
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || displayplacer "id:$ID res:1920x1080" || true
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || defaults write -g AppleInterfaceStyle Dark
+          killall Finder Dock SystemUIServer ControlCenter NotificationCenter "System Settings" 2>/dev/null || true
+          sleep 6
+          mkdir -p $HOME/aus
+      - name: Systemeinstellungen oeffnen, Seitenleiste auslesen (fuer genaue Eintragsnamen)
+        run: |
+          open -a "System Settings"
+          sleep 6
+          osascript -e 'tell application "System Events" to tell process "System Settings" to get name of every row of outline 1 of scroll area 1 of group 1 of window 1' > $HOME/aus/00-seitenleiste.txt 2>&1 || true
+          cat $HOME/aus/00-seitenleiste.txt
+          screencapture -x $HOME/aus/01-einstellungen-start.png
+      - name: Seite "Kontrollzentrum" oeffnen und fotografieren
+        run: |
+          osascript -e 'tell application "System Events" to tell process "System Settings" to click (first row of outline 1 of scroll area 1 of group 1 of window 1 whose name contains "Kontrollzentrum")' 2>&1 | tee -a $HOME/aus/00-seitenleiste.txt
+          sleep 3
+          screencapture -x $HOME/aus/02-einstellungen-kontrollzentrum.png
+          osascript -e 'tell application "System Events" to tell process "System Settings" to get name of every UI element of group 1 of scroll area 1 of group 2 of splitter group 1 of window 1' >> $HOME/aus/00-seitenleiste.txt 2>&1 || true
+      - name: In "Kontrollzentrum"-Seite ganz nach unten scrollen (weitere Module) und fotografieren
+        run: |
+          osascript -e 'tell application "System Events" to tell process "System Settings" to scroll wheel event 1 window (window 1) at {960,600} with "1" clicks, direction -15' 2>&1 || \
+          osascript -e 'tell application "System Events" to key code 125 using {option down}' 2>&1 || true
+          sleep 2
+          screencapture -x $HOME/aus/03-einstellungen-kontrollzentrum-scroll.png
+      - name: Seite "Mitteilungen" oeffnen und fotografieren
+        run: |
+          osascript -e 'tell application "System Events" to tell process "System Settings" to click (first row of outline 1 of scroll area 1 of group 1 of window 1 whose name contains "Mitteilungen")' 2>&1 | tee -a $HOME/aus/00-seitenleiste.txt
+          sleep 3
+          screencapture -x $HOME/aus/04-einstellungen-mitteilungen.png
+      - name: In "Mitteilungen" eine einzelne App anklicken (Detail-/Kontextansicht je App)
+        run: |
+          osascript -e 'tell application "System Events" to tell process "System Settings" to get name of every row of table 1 of scroll area 2 of group 1 of splitter group 1 of window 1' >> $HOME/aus/00-seitenleiste.txt 2>&1 || true
+          osascript -e 'tell application "System Events" to tell process "System Settings" to click (first row of table 1 of scroll area 2 of group 1 of splitter group 1 of window 1)' 2>&1 | tee -a $HOME/aus/00-seitenleiste.txt
+          sleep 3
+          screencapture -x $HOME/aus/05-einstellungen-mitteilungen-app-detail.png
+      - name: Dateiliste
+        if: always()
+        run: ls -la $HOME/aus
+      - name: Hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: einstellungen-kontrollzentrum-mitteilungen
+          path: ~/aus

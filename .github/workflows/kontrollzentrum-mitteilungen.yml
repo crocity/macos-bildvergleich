@@ -1,0 +1,81 @@
+# Kontrollzentrum + Mitteilungszentrale fotografieren -- Daniel 06.12.2026: "Bilder von der
+# Kontrollzentrum Mitteilungen die ganze obere Ecke mit ihren Funktionen und Kontexte" (Grundlage fuer
+# Nachbesserung unserer eigenen Cloud-OS-Fassung). Nur lesen/fotografieren, keine Geheimnisse.
+name: Kontrollzentrum-Mitteilungen
+on:
+  workflow_dispatch:
+jobs:
+  bilder:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - name: Einrichten (Deutsch, 1920x1080, dunkel)
+        run: |
+          brew install displayplacer >/dev/null 2>&1 || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          sudo defaults write /Library/Preferences/.GlobalPreferences AppleLanguages -array de-DE en-US || true
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || displayplacer "id:$ID res:1920x1080" || true
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || defaults write -g AppleInterfaceStyle Dark
+          killall Finder Dock SystemUIServer ControlCenter NotificationCenter 2>/dev/null || true
+          sleep 6
+          mkdir -p $HOME/aus
+      - name: Obere Ecke in Ruhe (Menueleiste rechts, ohne irgendein Panel offen)
+        run: |
+          screencapture -x $HOME/aus/01-ecke-ruhe-vollbild.png
+          screencapture -x -R1400,0,520,30 $HOME/aus/01-ecke-ruhe-ausschnitt.png
+      - name: Kontrollzentrum oeffnen (Hauptansicht)
+        run: |
+          osascript -e 'tell application "System Events" to tell process "ControlCenter" to click menu bar item "Kontrollzentrum" of menu bar 1' 2>&1 || \
+          osascript -e 'tell application "System Events" to tell process "ControlCenter" to click menu bar item "Control Center" of menu bar 1' 2>&1 || \
+          osascript -e 'tell application "System Events" to tell process "ControlCenter" to click (menu bar item 1 of menu bar 1 whose description contains "Control Center")' 2>&1 || true
+          sleep 2
+          screencapture -x $HOME/aus/02-kontrollzentrum-vollbild.png
+          screencapture -x -R1400,0,520,500 $HOME/aus/02-kontrollzentrum-ausschnitt.png
+      - name: Kontrollzentrum -- WLAN-Kachel aufklappen (Untermodul-Kontext)
+        run: |
+          osascript -e 'tell application "System Events" to tell process "ControlCenter" to click (first UI element whose description contains "Wi-Fi" or description contains "WLAN")' 2>&1 || true
+          sleep 2
+          screencapture -x $HOME/aus/03-kontrollzentrum-wlan-aufgeklappt.png
+          osascript -e 'tell application "System Events" to key code 53'
+          sleep 1
+      - name: Kontrollzentrum -- Lautstaerke/Display-Kachel aufklappen
+        run: |
+          osascript -e 'tell application "System Events" to tell process "ControlCenter" to click menu bar item "Kontrollzentrum" of menu bar 1' 2>&1 || \
+          osascript -e 'tell application "System Events" to tell process "ControlCenter" to click menu bar item "Control Center" of menu bar 1' 2>&1 || true
+          sleep 2
+          osascript -e 'tell application "System Events" to tell process "ControlCenter" to click (first UI element whose description contains "Display" or description contains "Bildschirm")' 2>&1 || true
+          sleep 2
+          screencapture -x $HOME/aus/04-kontrollzentrum-display-aufgeklappt.png
+          osascript -e 'tell application "System Events" to key code 53'
+          sleep 1
+          osascript -e 'tell application "System Events" to key code 53'
+          sleep 1
+      - name: Testmitteilung ausloesen (Banner-Kontext)
+        run: |
+          osascript -e 'display notification "Dies ist eine Testmitteilung fuer den Leih-Mac-Vergleich" with title "Cloud-OS Testmitteilung" subtitle "Untertitel-Probe"'
+          sleep 2
+          screencapture -x $HOME/aus/05-mitteilung-banner.png
+          sleep 6
+          screencapture -x $HOME/aus/06-nach-banner-verschwunden.png
+      - name: Mitteilungszentrale oeffnen (Klick auf Datum/Uhrzeit)
+        run: |
+          osascript -e 'tell application "System Events" to tell process "ControlCenter" to click menu bar item -1 of menu bar 1' 2>&1 || \
+          osascript -e 'tell application "System Events" to tell process "ControlCenter" to click menu bar item (count of menu bar items of menu bar 1) of menu bar 1' 2>&1 || true
+          sleep 2
+          screencapture -x $HOME/aus/07-mitteilungszentrale-vollbild.png
+          screencapture -x -R1400,0,520,900 $HOME/aus/08-mitteilungszentrale-ausschnitt.png
+          osascript -e 'tell application "System Events" to key code 53'
+          sleep 1
+      - name: Diagnose, falls ein Klick nicht traf -- Liste aller Menueleisten-Symbole rechts
+        if: always()
+        run: |
+          osascript -e 'tell application "System Events" to tell process "ControlCenter" to get {name, description} of every menu bar item of menu bar 1' > $HOME/aus/09-menubar-items.txt 2>&1 || true
+          cat $HOME/aus/09-menubar-items.txt
+          ls -la $HOME/aus
+      - name: Hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kontrollzentrum-mitteilungen
+          path: ~/aus

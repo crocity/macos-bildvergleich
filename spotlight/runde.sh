@@ -16,6 +16,8 @@ leeren(){ k "a" "command down"; kc 51; sleep 1.2; }
 tippe(){ leeren; k "$1"; sleep "${2:-3}"; }
 schwebe(){ cliclick "m:$1,$2"; sleep 1.5; }
 
+aufraeumen(){ osascript -e 'quit app "System Settings"' 2>/dev/null; killall "System Settings" Reminders Erinnerungen 2>/dev/null; osascript -e 'tell application "Finder" to activate' 2>/dev/null; sleep 1.5; }
+aufraeumen
 if [ "$MODE" = hell ]; then dark=false; else dark=true; fi
 se "tell appearance preferences to set dark mode to $dark"; sleep 3
 cliclick m:1900,540
@@ -82,8 +84,9 @@ zu; auf; k "3" "command down"; sleep 2
 tippe "Erinnerung" 3; shot 05-aktion-suche; dump 05-aktion-suche
 kc 48; sleep 2; shot 05-aktion-tab; dump 05-aktion-tab
 kc 36; sleep 2.5; shot 05-aktion-enter; dump 05-aktion-enter
-zu; zu
+zu; zu; aufraeumen
 
+aufraeumen
 # --- 7. Film Oeffnen/Schliessen ---
 python3 -c 'import time;print(time.time())' > "$OUT/07-film-start.$MODE.zeit"
 screencapture -v -V 6 -x "$OUT/07-film-auf-zu.$MODE.mov" &

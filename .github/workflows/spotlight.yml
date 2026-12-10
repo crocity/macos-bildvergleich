@@ -61,6 +61,9 @@ jobs:
       - name: Teil 5 Animation und SDK
         if: inputs.teil == '5'
         run: bash spotlight/runde5.sh || true
+      - name: Teil 6 Animationsspur und Zeitlupe
+        if: inputs.teil == '6'
+        run: bash spotlight/runde6.sh || true
       - name: Dateiliste
         if: always()
         run: ls -la $HOME/aus

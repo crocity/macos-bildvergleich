@@ -6,6 +6,9 @@ on:
       laeufer:
         description: Laeufer-Etikett (xcode-27, macos-27, macos-26)
         default: xcode-27
+      teil:
+        description: "leer = alles, 3 = nur Knoepfe/Bereiche/Film"
+        default: ""
 jobs:
   bilder:
     runs-on: ${{ inputs.laeufer }}
@@ -41,9 +44,17 @@ jobs:
           mdimport $D/* 2>/dev/null || true
           for t in "Rechnung Nr. 2026-1142" "https://www.apple.com/de/macos/" "Treffen morgen 10 Uhr" "Einkaufsliste: Milch, Brot, Kaffee"; do printf '%s' "$t" | pbcopy; sleep 1.5; done
       - name: Dunkel
+        if: inputs.teil != '3'
         run: bash spotlight/runde.sh dunkel || true
       - name: Hell
+        if: inputs.teil != '3'
         run: bash spotlight/runde.sh hell || true
+      - name: Teil 3 dunkel
+        if: inputs.teil == '3'
+        run: bash spotlight/runde3.sh dunkel || true
+      - name: Teil 3 hell
+        if: inputs.teil == '3'
+        run: bash spotlight/runde3.sh hell || true
       - name: Dateiliste
         if: always()
         run: ls -la $HOME/aus
@@ -51,5 +62,5 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: spotlight-${{ inputs.laeufer }}
+          name: spotlight-${{ inputs.laeufer }}-${{ inputs.teil }}
           path: ~/aus

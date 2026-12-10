@@ -13,6 +13,7 @@ jobs:
           brew install displayplacer cliclick >/dev/null 2>&1 || true
           defaults write -g AppleLanguages -array de-DE en-US
           defaults write -g AppleLocale de_DE
+          defaults write com.apple.Spotlight AppleLanguages -array de-DE
           sudo defaults write /Library/Preferences/.GlobalPreferences AppleLanguages -array de-DE en-US || true
           ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
           displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || displayplacer "id:$ID res:1920x1080" || true

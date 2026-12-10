@@ -32,8 +32,15 @@ func walk(_ e: AXUIElement, _ d: Int, _ visit: (AXUIElement, Int) -> Bool) {
     if let ch = attr(e, kAXChildrenAttribute) as? [AXUIElement] { for c in ch { walk(c, d + 1, visit) } }
 }
 
-let apps = NSWorkspace.shared.runningApplications.filter {
+var apps = NSWorkspace.shared.runningApplications.filter {
     $0.localizedName == procName || $0.bundleIdentifier == procName || ($0.bundleIdentifier ?? "").hasSuffix("." + procName)
+        || (Int32(procName) != nil && $0.processIdentifier == Int32(procName)!)
+}
+if apps.isEmpty, let pid = Int32(procName), let a = NSRunningApplication(processIdentifier: pid) { apps = [a] }
+if apps.isEmpty && mode == "dump" {
+    for a in NSWorkspace.shared.runningApplications where (a.localizedName ?? "").lowercased().contains("spot") || (a.bundleIdentifier ?? "").lowercased().contains("spot") {
+        print("# Kandidat \(a.localizedName ?? "?") \(a.bundleIdentifier ?? "") pid \(a.processIdentifier)")
+    }
 }
 guard !apps.isEmpty else { FileHandle.standardError.write("kein Prozess \(procName)\n".data(using: .utf8)!); exit(3) }
 

@@ -44,10 +44,10 @@ jobs:
           mdimport $D/* 2>/dev/null || true
           for t in "Rechnung Nr. 2026-1142" "https://www.apple.com/de/macos/" "Treffen morgen 10 Uhr" "Einkaufsliste: Milch, Brot, Kaffee"; do printf '%s' "$t" | pbcopy; sleep 1.5; done
       - name: Dunkel
-        if: inputs.teil != '3'
+        if: inputs.teil != '3' && inputs.teil != '4'
         run: bash spotlight/runde.sh dunkel || true
       - name: Hell
-        if: inputs.teil != '3'
+        if: inputs.teil != '3' && inputs.teil != '4'
         run: bash spotlight/runde.sh hell || true
       - name: Teil 3 dunkel
         if: inputs.teil == '3'
@@ -55,6 +55,9 @@ jobs:
       - name: Teil 3 hell
         if: inputs.teil == '3'
         run: bash spotlight/runde3.sh hell || true
+      - name: Teil 4 deutsch
+        if: inputs.teil == '4'
+        run: bash spotlight/runde4.sh || true
       - name: Dateiliste
         if: always()
         run: ls -la $HOME/aus

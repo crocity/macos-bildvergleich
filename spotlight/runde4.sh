@@ -25,24 +25,20 @@ lsappinfo visibleProcessList > "$OUT/lsappinfo-auf.txt" 2>&1
 lsappinfo front >> "$OUT/lsappinfo-auf.txt" 2>&1
 osascript -e 'tell application "System Events" to get name of every process whose visible is true' >> "$OUT/lsappinfo-auf.txt" 2>&1
 osascript -e 'tell application "System Events" to get {name, unix id} of every process whose frontmost is true' >> "$OUT/lsappinfo-auf.txt" 2>&1
-python3 - "$OUT" <<'PY' >> "$OUT/fenster-besitzer.txt" 2>&1
-import sys, Quartz
-for w in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID):
-    b=w.get('kCGWindowBounds',{})
-    print(w.get('kCGWindowOwnerName'), w.get('kCGWindowOwnerPID'), w.get('kCGWindowLayer'), w.get('kCGWindowName'), int(b.get('X',0)),int(b.get('Y',0)),int(b.get('Width',0)),int(b.get('Height',0)))
-PY
+swift spotlight/fenster.swift > "$OUT/fenster-besitzer.txt" 2>&1
 zu
 diff <(awk '{print $2}' "$OUT/procs-zu.txt" | sort -u) <(awk '{print $2}' "$OUT/procs-auf.txt" | sort -u) > "$OUT/procs-diff.txt"
 log "neu beim Oeffnen: $(grep '^>' "$OUT/procs-diff.txt" | tr '\n' ' ')"
 # Besitzer des Fensters in der Mitte oben (Spotlight-Tafel bei y~252..308, Breite 640)
-BES=$(awk '$5>=600 && $5<=700 && $7>=600 && $7<=700 {print $2}' "$OUT/fenster-besitzer.txt" | head -1)
+BES=$(awk -F'\t' '$4>=560 && $4<=720 && $5>=200 && $5<=300 && $6>=300 && $6<=700 {print $2}' "$OUT/fenster-besitzer.txt" | head -1)
 log "Fenster-Besitzer-PID: ${BES:-?} ($(ps -o comm= -p ${BES:-1} 2>/dev/null))"
 # --- Neu starten: Fensterbesitzer, alle neuen Prozesse, bekannte Kandidaten ---
 for p in $BES $(grep '^>' "$OUT/procs-diff.txt" | awk '{print $2}' | xargs -n1 basename 2>/dev/null); do
   [ -n "$p" ] || continue
   if [[ "$p" =~ ^[0-9]+$ ]]; then kill "$p" 2>/dev/null && log "kill PID $p"; else killall "$p" 2>/dev/null && log "killall $p"; fi
 done
-killall Spotlight SpotlightUIService SearchUI 2>/dev/null
+killall Spotlight SpotlightUIService SearchUI "Siri AI" UIKitSystem 2>/dev/null; log "Kandidaten beendet"
+auf; swift spotlight/fenster.swift > "$OUT/fenster-besitzer-2.txt" 2>&1; zu
 sleep 4
 # --- Deutsch? Zustaende fotografieren (dunkel, dann hell) ---
 for MODE in dunkel hell; do

@@ -41,7 +41,7 @@ killall Spotlight SpotlightUIService SearchUI "Siri AI" UIKitSystem 2>/dev/null;
 auf; swift spotlight/fenster.swift > "$OUT/fenster-besitzer-2.txt" 2>&1; zu
 sleep 4
 # --- Deutsch? Zustaende fotografieren (dunkel, dann hell) ---
-for MODE in dunkel hell; do
+for MODE in ${REIHENFOLGE:-hell dunkel}; do
   if [ $MODE = hell ]; then dark=false; else dark=true; fi
   se "tell appearance preferences to set dark mode to $dark"; sleep 3; weg
   shot(){ screencapture -x "$OUT/$1.$MODE.png"; log "Bild $1.$MODE"; }

@@ -1,0 +1,50 @@
+# Spotlight-Zustaende macOS 27 hell+dunkel fotografieren (Daniel 10.12.2026). Nur fotografieren, keine Geheimnisse.
+name: Spotlight
+on:
+  workflow_dispatch:
+jobs:
+  bilder:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Einrichten (Deutsch, 1920x1080, cliclick, AX-Helfer)
+        run: |
+          brew install displayplacer cliclick >/dev/null 2>&1 || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          defaults write -g AppleLocale de_DE
+          sudo defaults write /Library/Preferences/.GlobalPreferences AppleLanguages -array de-DE en-US || true
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || displayplacer "id:$ID res:1920x1080" || true
+          swiftc -O -o $HOME/ax spotlight/ax.swift
+          T="/Library/Application Support/com.apple.TCC/TCC.db"
+          for c in $HOME/ax /opt/homebrew/bin/cliclick /usr/local/bin/cliclick; do
+            sudo sqlite3 "$T" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) VALUES('kTCCServiceAccessibility','$c',1,2,4,1,'UNUSED',0,$(date +%s));" || true
+          done
+          sudo sqlite3 "$T" "select client,auth_value from access where service='kTCCServiceAccessibility'" || true
+          sw_vers
+          mkdir -p $HOME/aus; sw_vers > $HOME/aus/sw_vers.txt
+          killall Finder Dock SystemUIServer ControlCenter NotificationCenter Spotlight 2>/dev/null || true
+          sleep 6
+      - name: Inhalte fuer Treffer (Dateien, Zwischenablage)
+        run: |
+          D=$HOME/Documents; mkdir -p $D; cd $D
+          screencapture -x -t jpg "Urlaub Kroatien.jpg"
+          sips -s format pdf "Urlaub Kroatien.jpg" --out "Rechnung November.pdf" >/dev/null 2>&1 || true
+          printf 'Rechnung Nr. 2026-1142\nBetrag 128,00 EUR\n' > "Rechnung Dezember.txt"
+          printf 'Einkaufsliste\nMilch\nBrot\n' > "Einkaufsliste.txt"
+          mdimport $D/* 2>/dev/null || true
+          for t in "Rechnung Nr. 2026-1142" "https://www.apple.com/de/macos/" "Treffen morgen 10 Uhr" "Einkaufsliste: Milch, Brot, Kaffee"; do printf '%s' "$t" | pbcopy; sleep 1.5; done
+      - name: Dunkel
+        run: bash spotlight/runde.sh dunkel || true
+      - name: Hell
+        run: bash spotlight/runde.sh hell || true
+      - name: Dateiliste
+        if: always()
+        run: ls -la $HOME/aus
+      - name: Hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spotlight
+          path: ~/aus

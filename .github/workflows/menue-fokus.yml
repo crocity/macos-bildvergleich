@@ -1,0 +1,88 @@
+# Bleibt das vordere Fenster aktiv (farbige Ampel, Key/Main), solange ein Menue der Menueleiste offen ist?
+# Daniel 11.12.2026 („Ist das normal, dass wenn ich im App-Menü schaue, der Fokus der Ampel verschwindet?“).
+# Gemessen je Menue (Programm-Menue „Fenster“, Apfel-Menue, Hilfe mit Suchfeld): Foto + AX-Werte vorher/waehrend/nachher,
+# waehrend ausserdem eine Pfeiltaste bzw. Text (Hilfe-Suche), um zu zeigen, wohin die Tastatur geht.
+# Nur lesen/fotografieren, keine Geheimnisse.
+name: Menue-Fokus
+on:
+  workflow_dispatch:
+jobs:
+  bilder:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - name: Einrichten (Deutsch, 1920x1080, dunkel)
+        run: |
+          brew install displayplacer >/dev/null 2>&1 || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          sudo defaults write /Library/Preferences/.GlobalPreferences AppleLanguages -array de-DE en-US || true
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || displayplacer "id:$ID res:1920x1080" || true
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || defaults write -g AppleInterfaceStyle Dark
+          killall Finder Dock SystemUIServer ControlCenter NotificationCenter 2>/dev/null || true
+          sleep 6
+          mkdir -p $HOME/aus
+      - name: TextEdit mit einem Dokument vorn
+        run: |
+          open -a TextEdit
+          sleep 4
+          osascript -e 'tell application "TextEdit" to activate' -e 'tell application "TextEdit" to make new document' || true
+          sleep 2
+          # Oeffnen-Dialog weg, falls TextEdit mit ihm startet
+          osascript -e 'tell application "System Events" to tell process "TextEdit" to if exists sheet 1 of window 1 then key code 53' || true
+          osascript -e 'tell application "System Events" to tell process "TextEdit" to set position of window 1 to {400, 200}' \
+                    -e 'tell application "System Events" to tell process "TextEdit" to set size of window 1 to {900, 600}' || true
+          sleep 1
+      - name: Messen
+        run: |
+          cat > $HOME/ax.sh <<'EOF'
+          # $1 = Marke. AX: vorderes Programm, AXMain/AXFocused des TextEdit-Fensters, fokussiertes Fenster des Programms.
+          osascript <<'AS' | sed "s/^/$1 /" | tee -a $HOME/aus/ax.txt
+          tell application "System Events"
+            set vorn to name of first application process whose frontmost is true
+            tell process "TextEdit"
+              set w to window 1
+              set m to value of attribute "AXMain" of w
+              set f to value of attribute "AXFocused" of w
+              set fw to name of (value of attribute "AXFocusedWindow")
+              set t to name of w
+            end tell
+          end tell
+          return "vorn=" & vorn & " fenster=" & t & " AXMain=" & m & " AXFocused=" & f & " AXFocusedWindow=" & fw
+          AS
+          EOF
+          chmod +x $HOME/ax.sh
+          foto() { screencapture -x $HOME/aus/$1.png; screencapture -x -R400,170,520,70 $HOME/aus/$1-ampel.png; }
+          menue() { # $1 = Name, $2 = AppleScript-Ausdruck fuer den Menueleisten-Eintrag
+            osascript -e "tell application \"System Events\" to tell process \"TextEdit\" to set frontmost to true"; sleep 1
+            $HOME/ax.sh "$1-vorher"; foto $1-vorher
+            ( osascript -e "tell application \"System Events\" to tell process \"TextEdit\" to click $2" & ); sleep 2
+            $HOME/ax.sh "$1-offen"; foto $1-offen
+          }
+          # 1) Programm-Menue „Fenster“ (vorletzter Eintrag), danach Pfeil runter: markiert die erste Zeile im Menue
+          menue fenster 'menu bar item ((count menu bar items of menu bar 1) - 1) of menu bar 1'
+          osascript -e 'tell application "System Events" to key code 125'; sleep 1
+          $HOME/ax.sh fenster-pfeil; foto fenster-pfeil
+          osascript -e 'tell application "System Events" to key code 53'; sleep 1
+          $HOME/ax.sh fenster-nachher; foto fenster-nachher
+          # 2) Apfel-Menue
+          menue apfel 'menu bar item 1 of menu bar 1'
+          osascript -e 'tell application "System Events" to key code 53'; sleep 1
+          $HOME/ax.sh apfel-nachher
+          # 3) Hilfe (letzter Eintrag) mit Suchfeld: Tippen landet im Suchfeld des Menues, nicht im Dokument
+          menue hilfe 'menu bar item (count menu bar items of menu bar 1) of menu bar 1'
+          osascript -e 'tell application "System Events" to keystroke "fen"'; sleep 2
+          $HOME/ax.sh hilfe-getippt; foto hilfe-getippt
+          osascript -e 'tell application "System Events" to key code 53'; sleep 1
+          osascript -e 'tell application "System Events" to key code 53'; sleep 1
+          $HOME/ax.sh hilfe-nachher; foto hilfe-nachher
+          # Inhalt des Dokuments: darf das getippte „fen“ NICHT enthalten
+          osascript -e 'tell application "TextEdit" to get text of document 1' | sed 's/^/dokument-text=/' | tee -a $HOME/aus/ax.txt || true
+          sw_vers | tee $HOME/aus/sw_vers.txt
+          ls -la $HOME/aus
+      - name: Hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: menue-fokus
+          path: ~/aus

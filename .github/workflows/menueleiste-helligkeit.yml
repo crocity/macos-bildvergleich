@@ -1,0 +1,44 @@
+# cloud-os-shell #25 (11.12.2026): Schwelle Menüleisten-Schrift hell/dunkel nach Helligkeit des Hintergrundbilds.
+# Je Erscheinungsbild Hintergrund grau 0..255: Foto der Leiste + effectiveAppearance eines Statussymbols. Nur lesen.
+name: Menueleiste-Helligkeit
+on:
+  workflow_dispatch:
+jobs:
+  messen:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Werkzeug
+        run: |
+          brew install displayplacer >/dev/null 2>&1 || true
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || true
+          mkdir -p $HOME/aus
+          swiftc -O -o $HOME/werkzeug hellmodus/werkzeug.swift
+          swiftc -O -o $HOME/leiste menueleiste/leiste.swift
+          sw_vers > $HOME/aus/sw_vers.txt
+          defaults read com.apple.universalaccess reduceTransparency > $HOME/aus/reduceTransparency.txt 2>&1 || true
+      - name: Messen
+        continue-on-error: true
+        run: |
+          for MODUS in hell dunkel; do
+            if [ $MODUS = hell ]; then D=false; else D=true; fi
+            osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $D" || true
+            sleep 3
+            for G in 0 32 64 96 112 120 128 136 144 160 192 224 255; do
+              $HOME/werkzeug bild $G $G $G $HOME/grau$G.png
+              osascript -e "tell application \"System Events\" to tell every desktop to set picture to POSIX file \"$HOME/grau$G.png\"" || true
+              sleep 3
+              A=$($HOME/leiste 2>&1 | tail -1)
+              screencapture -x -t png -R 0,0,1920,30 "$HOME/aus/$MODUS-$G.png"
+              echo "$MODUS $G $A" | tee -a $HOME/aus/ergebnis.txt
+            done
+          done
+      - name: Ablegen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: menueleiste-helligkeit
+          path: ~/aus/
+          retention-days: 7

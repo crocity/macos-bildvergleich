@@ -24,6 +24,7 @@ jobs:
           defaults read com.apple.dock > $HOME/aus/dock.txt 2>&1 || true
       - name: Fenster aufstellen
         run: |
+          set +e
           cp aufloesung/lagen.py $HOME/lagen.py
           S='tell application "System Events" to tell process'
           # 1 Finder breit, an den RECHTEN Rand geschoben (ragt 300 pt hinaus)
@@ -36,8 +37,7 @@ jobs:
           open -a "System Settings"; sleep 6
           osascript -e "$S \"System Settings\" to set position of window 1 to {1500, 300}"; sleep 1
           # 4 TextEdit unter dem Dock (Unterkante 1150 > 1080)
-          open -a TextEdit; sleep 4
-          osascript -e 'tell application "TextEdit" to make new document' ; sleep 2
+          printf 'Testtext\n' > $HOME/test.txt; open -a TextEdit $HOME/test.txt; sleep 5
           osascript -e "$S \"TextEdit\" to set position of window 1 to {300, 650}" -e "$S \"TextEdit\" to set size of window 1 to {900, 500}"; sleep 1
           # 5 Safari breit gezogen, oben links bündig, fast ganzer Schirm
           open -a Safari; sleep 6
@@ -57,7 +57,9 @@ jobs:
           screencapture -x $HOME/aus/01-1920-vorher.png
           cat $HOME/aus/01-1920-vorher.json
       - name: Wechseln 1920 -> 1600 -> 1280 -> 1920
+        if: always()
         run: |
+          set +e
           i=2
           for r in 1600x900 1280x720 1920x1080; do
             displayplacer "id:$ID res:$r scaling:off" || displayplacer "id:$ID res:$r" || echo "WECHSEL $r GESCHEITERT"
@@ -68,7 +70,9 @@ jobs:
             cat $HOME/aus/0$i-$r-8s.json; i=$((i+1))
           done
       - name: Neu geoeffnete Fenster bei 1280 (wohin legt macOS ein gemerktes Fenster?)
+        if: always()
         run: |
+          set +e
           displayplacer "id:$ID res:1280x720 scaling:off" || true; sleep 4
           osascript -e 'tell application "Finder" to close every Finder window' ; sleep 1
           osascript -e 'tell application "Finder" to make new Finder window to (path to home folder)'; sleep 3

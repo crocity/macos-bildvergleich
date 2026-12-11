@@ -1,8 +1,8 @@
 # Dock-Klick auf ein LAUFENDES Programm: was holt macOS 27 zurueck? Daniel 11.12.2026 ("Dock oeffnet z. B. T3 nicht ...
 # vergleiche, was die SDK macht"). Faelle: (a) Fenster sichtbar, aber hinter einem fremden; (b) alle Fenster minimiert
-# (b1: A zuletzt minimiert, b2: B zuletzt) + Mehrfachklick; (c) ausgeblendet (Cmd-H); (d) kein Fenster (TextEdit, Safari).
-# Echte Klicks per cliclick auf die Dock-Kachel (Mitte aus AX). Je Schritt: Foto + Stapel (CGWindowList) + TextEdit-Fenster.
-# Nur lesen/fotografieren, keine Geheimnisse.
+# (b1: A zuletzt minimiert, b2: B zuletzt) + Mehrfachklick; (c) ausgeblendet (Cmd-H), (c2) ausgeblendet + eins minimiert;
+# (d) kein Fenster. Nur System Events/Bedienungshilfe (Lauf 1/2 hingen an Automationsfreigaben fuer Finder/TextEdit),
+# jeder Aufruf hoechstens 20 s. Echte Klicks per cliclick auf die Dock-Kachel. Nur lesen/fotografieren.
 name: Dock-Klick
 on:
   workflow_dispatch:
@@ -14,18 +14,15 @@ jobs:
       run:
         shell: bash {0}
     steps:
-      - name: Einrichten (Deutsch, 1920x1080, dunkel)
+      - name: Einrichten
         run: |
           brew install displayplacer cliclick >/dev/null 2>&1 || true
           defaults write -g AppleLanguages -array de-DE en-US
           ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
           displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || true
-          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
-          # TextEdit mit leerem Dokument starten statt Oeffnen-Dialog (Standardverhalten NSDocument: neues Dokument)
           defaults write com.apple.TextEdit NSShowAppCentricOpenPanelInsteadOfUntitledFile -bool false
-          killall Finder Dock SystemUIServer 2>/dev/null || true
-          sleep 6
-          mkdir -p $HOME/aus
+          killall Dock 2>/dev/null; sleep 5
+          mkdir -p $HOME/aus $HOME/dok; echo A > $HOME/dok/A.txt; echo B > $HOME/dok/B.txt
           cat > $HOME/stapel.js <<'EOF'
           ObjC.import('CoreGraphics');
           var l = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0)));
@@ -33,110 +30,76 @@ jobs:
           l.forEach(function (w) { if (w.kCGWindowLayer === 0) r.push(w.kCGWindowOwnerName + ":" + (w.kCGWindowName || "?")); });
           r.join(" > ");
           EOF
-          cat > $HOME/zustand.sh <<'EOF'
-          # $1 = Marke. vorderes Programm, Stapel sichtbarer Fenster (vorn zuerst), TextEdit-Fenster (Reihenfolge = Index),
-          # je Fenster miniaturized/visible, Prozess sichtbar (Cmd-H).
-          M="$1"
-          V=$(osascript -e 'tell application "System Events" to get name of first application process whose frontmost is true' 2>&1)
-          S=$(osascript -l JavaScript $HOME/stapel.js 2>&1)
-          T=$(osascript -e 'tell application "System Events" to if exists process "TextEdit" then return (visible of process "TextEdit") as text' 2>&1)
-          W=$(osascript -e 'if application "TextEdit" is running then tell application "TextEdit" to get {name, miniaturized, visible} of every window' 2>&1)
-          N=$(osascript -e 'if application "TextEdit" is running then tell application "TextEdit" to count windows' 2>&1)
-          echo "$M | vorn=$V | textedit_sichtbar=$T | textedit_fenster=$N [$W] | stapel=$S" | tee -a $HOME/aus/zustand.txt
-          screencapture -x $HOME/aus/$M.png
+          cat > $HOME/f.sh <<'EOF'
+          osa() { timeout 20 osascript "$@"; }
+          zustand() {
+            V=$(osa -e 'tell application "System Events" to get name of first application process whose frontmost is true' 2>&1)
+            S=$(timeout 20 osascript -l JavaScript $HOME/stapel.js 2>&1)
+            T=$(osa -e 'tell application "System Events" to if exists process "TextEdit" then return (visible of process "TextEdit") as text' 2>&1)
+            W=$(osa -e 'tell application "System Events" to if exists process "TextEdit" then tell process "TextEdit" to get {name, value of attribute "AXMinimized"} of every window' 2>&1)
+            echo "$1 | vorn=$V | textedit_sichtbar=$T | fenster(name..., minimiert...)=[$W] | stapel=$S" | tee -a $HOME/aus/zustand.txt
+            screencapture -x $HOME/aus/$1.png
+          }
+          dockklick() {
+            P=$(osa -e "tell application \"System Events\" to tell process \"Dock\" to get {position, size} of (first UI element of list 1 whose name is \"$1\")" | tr -d ' ')
+            IFS=, read X Y B H <<< "$P"
+            cliclick c:$((X + B / 2)),$((Y + H / 2))
+            echo "klick $1 bei $((X + B / 2)),$((Y + H / 2))" | tee -a $HOME/aus/zustand.txt
+            sleep 0.3; cliclick m:960,400
+          }
+          minimieren() { osa -e "tell application \"System Events\" to tell process \"TextEdit\" to set value of attribute \"AXMinimized\" of window \"$1\" to true"; sleep 2; }
+          zwei() {
+            killall TextEdit 2>/dev/null; sleep 2
+            open -a TextEdit $HOME/dok/A.txt; sleep 3; open -a TextEdit $HOME/dok/B.txt; sleep 3
+            osa -e 'tell application "System Events" to tell process "TextEdit"' -e 'set position of window "A.txt" to {200, 150}' -e 'set size of window "A.txt" to {700, 500}' -e 'set position of window "B.txt" to {500, 250}' -e 'set size of window "B.txt" to {700, 500}' -e 'end tell'
+            sleep 1
+          }
+          vorne_terminal() {
+            open -a Terminal; sleep 2
+            osa -e 'tell application "System Events" to tell process "Terminal" to set position of window 1 to {100, 100}' -e 'tell application "System Events" to tell process "Terminal" to set size of window 1 to {1300, 750}'
+            sleep 1
+          }
           EOF
-          cat > $HOME/dockklick.sh <<'EOF'
-          # $1 = Programmname im Dock. Echter Linksklick auf die Kachelmitte (AX-Lage), Zeiger danach weg.
-          P=$(osascript -e "tell application \"System Events\" to tell process \"Dock\" to get {position, size} of (first UI element of list 1 whose name is \"$1\")" | tr -d ' ')
-          IFS=, read X Y B H <<< "$P"
-          cliclick c:$((X + B / 2)),$((Y + H / 2))
-          echo "klick $1 bei $((X + B / 2)),$((Y + H / 2))" | tee -a $HOME/aus/zustand.txt
-          sleep 0.3; cliclick m:960,400
-          EOF
-          chmod +x $HOME/zustand.sh $HOME/dockklick.sh
-      - name: Grundzustand TextEdit mit zwei Fenstern A und B
+      - name: Grundzustand
         run: |
-          cat > $HOME/zwei.sh <<'EOF'
-          osascript -e 'tell application "TextEdit" to quit' 2>/dev/null; sleep 2
-          open -a TextEdit; sleep 4
-          osascript -e 'tell application "TextEdit"' -e 'close every window saving no' -e 'make new document with properties {text:"A"}' -e 'make new document with properties {text:"B"}' -e 'end tell'
-          sleep 1
-          osascript -e 'tell application "TextEdit" to set bounds of window 2 to {200, 150, 900, 650}' -e 'tell application "TextEdit" to set bounds of window 1 to {500, 250, 1200, 750}'
-          osascript -e 'tell application "TextEdit" to activate'; sleep 1
-          EOF
-          chmod +x $HOME/zwei.sh; $HOME/zwei.sh
-          $HOME/zustand.sh 00-grund
-      - name: (a) Fenster sichtbar, aber hinter Finder
+          . $HOME/f.sh; zwei; zustand 00-grund
+      - name: (a) sichtbar hinter fremdem Fenster
         run: |
-          open -a Terminal; sleep 3
-          osascript -e 'tell application "System Events" to tell process "Terminal" to set position of window 1 to {100, 100}' -e 'tell application "System Events" to tell process "Terminal" to set size of window 1 to {1300, 750}'
-          sleep 2
-          $HOME/zustand.sh a1-vorher
-          $HOME/dockklick.sh TextEdit; sleep 2
-          $HOME/zustand.sh a2-nach-klick
-          $HOME/dockklick.sh TextEdit; sleep 2
-          $HOME/zustand.sh a3-nach-zweitem-klick
+          . $HOME/f.sh; vorne_terminal; zustand a1-vorher
+          dockklick TextEdit; sleep 2; zustand a2-nach-klick
+          dockklick TextEdit; sleep 2; zustand a3-zweiter-klick
       - name: (b1) alle minimiert, A zuletzt
         run: |
-          $HOME/zwei.sh
-          osascript -e 'tell application "TextEdit" to set miniaturized of (first window whose name is "Ohne Titel 2") to true'; sleep 2
-          osascript -e 'tell application "TextEdit" to set miniaturized of (first window whose name is "Ohne Titel") to true'; sleep 2
-          open -a Terminal; sleep 2
-          $HOME/zustand.sh b1-1-vorher
-          $HOME/dockklick.sh TextEdit; sleep 2
-          $HOME/zustand.sh b1-2-nach-klick
-          $HOME/dockklick.sh TextEdit; sleep 2
-          $HOME/zustand.sh b1-3-zweiter-klick
-          $HOME/dockklick.sh TextEdit; sleep 0.4; $HOME/dockklick.sh TextEdit; sleep 2
-          $HOME/zustand.sh b1-4-doppelt-schnell
-      - name: (b2) alle minimiert, B zuletzt, Programm bleibt vorn
+          . $HOME/f.sh; zwei; minimieren B.txt; minimieren A.txt; vorne_terminal; zustand b1-1-vorher
+          dockklick TextEdit; sleep 2; zustand b1-2-nach-klick
+          dockklick TextEdit; sleep 2; zustand b1-3-zweiter-klick
+          dockklick TextEdit; sleep 0.4; dockklick TextEdit; sleep 2; zustand b1-4-doppelt-schnell
+      - name: (b2) alle minimiert, B zuletzt, TextEdit bleibt vorn
         run: |
-          $HOME/zwei.sh
-          osascript -e 'tell application "TextEdit" to set miniaturized of (first window whose name is "Ohne Titel") to true'; sleep 2
-          osascript -e 'tell application "TextEdit" to set miniaturized of (first window whose name is "Ohne Titel 2") to true'; sleep 2
-          $HOME/zustand.sh b2-1-vorher
-          $HOME/dockklick.sh TextEdit; sleep 2
-          $HOME/zustand.sh b2-2-nach-klick
-          osascript -e 'tell application "System Events" to tell process "Dock" to perform action "AXShowMenu" of (first UI element of list 1 whose name is "TextEdit")'; sleep 2
-          screencapture -x $HOME/aus/b2-3-dockmenue.png
-          screencapture -x -R0,600,1920,480 $HOME/aus/b2-3-dockmenue-ausschnitt.png
-          osascript -e 'tell application "System Events" to key code 53'; sleep 1
-      - name: (c) ausgeblendet (Cmd-H)
+          . $HOME/f.sh; zwei; minimieren A.txt; minimieren B.txt; zustand b2-1-vorher
+          dockklick TextEdit; sleep 2; zustand b2-2-nach-klick
+          osa -e 'tell application "System Events" to tell process "Dock" to perform action "AXShowMenu" of (first UI element of list 1 whose name is "TextEdit")'; sleep 2
+          screencapture -x $HOME/aus/b2-3-dockmenue.png; screencapture -x -R0,500,1920,580 $HOME/aus/b2-3-dockmenue-ausschnitt.png
+          osa -e 'tell application "System Events" to key code 53'; sleep 1
+      - name: (b3) eins sichtbar, eins minimiert
         run: |
-          $HOME/zwei.sh
-          osascript -e 'tell application "System Events" to set visible of process "TextEdit" to false'; sleep 2
-          $HOME/zustand.sh c1-vorher
-          $HOME/dockklick.sh TextEdit; sleep 2
-          $HOME/zustand.sh c2-nach-klick
-      - name: (c2) ausgeblendet UND ein Fenster minimiert
+          . $HOME/f.sh; zwei; minimieren A.txt; vorne_terminal; zustand b3-1-vorher
+          dockklick TextEdit; sleep 2; zustand b3-2-nach-klick
+      - name: (c) ausgeblendet
         run: |
-          $HOME/zwei.sh
-          osascript -e 'tell application "TextEdit" to set miniaturized of (first window whose name is "Ohne Titel") to true'; sleep 2
-          osascript -e 'tell application "System Events" to set visible of process "TextEdit" to false'; sleep 2
-          $HOME/zustand.sh c3-vorher
-          $HOME/dockklick.sh TextEdit; sleep 2
-          $HOME/zustand.sh c4-nach-klick
+          . $HOME/f.sh; zwei; osa -e 'tell application "System Events" to set visible of process "TextEdit" to false'; sleep 2; zustand c1-vorher
+          dockklick TextEdit; sleep 2; zustand c2-nach-klick
+      - name: (c2) ausgeblendet und eins minimiert
+        run: |
+          . $HOME/f.sh; zwei; minimieren A.txt; osa -e 'tell application "System Events" to set visible of process "TextEdit" to false'; sleep 2; zustand c3-vorher
+          dockklick TextEdit; sleep 2; zustand c4-nach-klick
       - name: (d) kein Fenster
         run: |
-          $HOME/zwei.sh
-          osascript -e 'tell application "TextEdit" to close every window saving no'; sleep 1
-          open -a Terminal; sleep 2
-          $HOME/zustand.sh d1-textedit-vorher
-          $HOME/dockklick.sh TextEdit; sleep 3
-          $HOME/zustand.sh d2-textedit-nach-klick
-          $HOME/dockklick.sh TextEdit; sleep 3
-          $HOME/zustand.sh d3-textedit-zweiter-klick
-          open -a Safari; sleep 6
-          osascript -e 'tell application "System Events" to tell process "Safari" to set frontmost to true'; sleep 1
-          for i in 1 2 3; do osascript -e 'tell application "System Events" to keystroke "w" using command down'; sleep 1; done
-          open -a Terminal; sleep 2
-          S=$(osascript -e 'tell application "System Events" to count windows of process "Safari"'); echo "d4-safari-vorher fenster=$S" | tee -a $HOME/aus/zustand.txt
-          $HOME/dockklick.sh Safari; sleep 3
-          S=$(osascript -e 'tell application "System Events" to count windows of process "Safari"'); V=$(osascript -e 'tell application "System Events" to get name of first application process whose frontmost is true')
-          echo "d5-safari-nach-klick fenster=$S vorn=$V" | tee -a $HOME/aus/zustand.txt
-          screencapture -x $HOME/aus/d5-safari-nach-klick.png
-          $HOME/dockklick.sh Safari; sleep 3
-          S=$(osascript -e 'tell application "System Events" to count windows of process "Safari"'); echo "d6-safari-zweiter-klick fenster=$S" | tee -a $HOME/aus/zustand.txt
+          . $HOME/f.sh; zwei
+          for w in A.txt B.txt; do osa -e "tell application \"System Events\" to tell process \"TextEdit\" to click (first button of window \"$w\" whose subrole is \"AXCloseButton\")"; sleep 1; done
+          vorne_terminal; zustand d1-vorher
+          dockklick TextEdit; sleep 3; zustand d2-nach-klick
+          dockklick TextEdit; sleep 3; zustand d3-zweiter-klick
           sw_vers | tee $HOME/aus/sw_vers.txt
       - name: Hochladen
         if: always()

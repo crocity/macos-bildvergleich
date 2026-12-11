@@ -1,0 +1,64 @@
+# Cloud-OS Auflösung Teil 2, Lauf 2 (11.12.2026): Einzelfälle getrennt. Je Fenster ein Fall:
+#  A passt überall (600x400 @100,100)   B ragt bei 1600/1280 rechts hinaus (600x400 @1200,500)
+#  C ragt schon bei 1920 rechts hinaus (Finder 800x500 @1500,200)   D breiter als 1600 (Safari 1800x900 @50,60)
+#  E passt bei 1920, ragt bei 1600 unten hinaus (600x400 @300,600)   F Systemeinstellungen ohne Eingriff
+# Messung 0,5 s / 2 s / 8 s nach jedem Wechsel. Vorher: Rahmen direkt nach dem Öffnen (Vorgabegrößen der Apps).
+name: Aufloesung Fenster 2
+on:
+  workflow_dispatch:
+jobs:
+  messen:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Einrichten
+        run: |
+          set +e
+          brew install displayplacer >/dev/null 2>&1
+          T="/Library/Application Support/com.apple.TCC/TCC.db"
+          for c in /usr/bin/osascript /bin/bash /bin/zsh /usr/bin/python3; do
+            sudo sqlite3 "$T" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) VALUES('kTCCServiceAccessibility','$c',1,2,4,1,'UNUSED',0,$(date +%s));"
+          done
+          mkdir -p $HOME/aus; cp aufloesung/lagen.py $HOME/lagen.py
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}'); echo "ID=$ID" >> $GITHUB_ENV
+          displayplacer "id:$ID res:1920x1080 scaling:off"; sleep 4
+      - name: Fenster aufstellen
+        run: |
+          set +e
+          S='tell application "System Events" to tell process'
+          for n in a b e; do printf "Fall %s\n" $n > $HOME/fall-$n.txt; done
+          open -a TextEdit $HOME/fall-a.txt; sleep 5
+          open -a TextEdit $HOME/fall-b.txt; sleep 3
+          open -a TextEdit $HOME/fall-e.txt; sleep 3
+          osascript -e 'tell application "Finder" to make new Finder window to (path to home folder)'; sleep 2
+          open -a Safari; sleep 6
+          open -a "System Settings"; sleep 6
+          python3 $HOME/lagen.py nach-oeffnen > $HOME/aus/00-nach-oeffnen.json
+          osascript -e "$S \"TextEdit\" to set position of (first window whose name contains \"fall-a\") to {100, 100}" -e "$S \"TextEdit\" to set size of (first window whose name contains \"fall-a\") to {600, 400}"
+          osascript -e "$S \"TextEdit\" to set position of (first window whose name contains \"fall-b\") to {1200, 500}" -e "$S \"TextEdit\" to set size of (first window whose name contains \"fall-b\") to {600, 400}"
+          osascript -e "$S \"TextEdit\" to set position of (first window whose name contains \"fall-e\") to {300, 600}" -e "$S \"TextEdit\" to set size of (first window whose name contains \"fall-e\") to {600, 400}"
+          osascript -e 'tell application "Finder" to set bounds of Finder window 1 to {1500, 200, 2300, 700}'
+          osascript -e "$S \"Safari\" to set position of window 1 to {50, 60}" -e "$S \"Safari\" to set size of window 1 to {1800, 900}"
+          sleep 3
+          python3 $HOME/lagen.py 1920-vorher > $HOME/aus/01-1920-vorher.json
+          screencapture -x $HOME/aus/01-1920-vorher.png
+      - name: Wechseln
+        run: |
+          set +e
+          i=2
+          for r in 1600x900 1280x720 1920x1080 1600x900; do
+            displayplacer "id:$ID res:$r scaling:off"
+            sleep 0.5; python3 $HOME/lagen.py "$r-0.5s" > $HOME/aus/0$i-$r-a.json
+            sleep 1.5; python3 $HOME/lagen.py "$r-2s" > $HOME/aus/0$i-$r-b.json
+            sleep 6; python3 $HOME/lagen.py "$r-8s" > $HOME/aus/0$i-$r-c.json
+            screencapture -x $HOME/aus/0$i-$r.png
+            i=$((i+1))
+          done
+          displayplacer "id:$ID res:1920x1080 scaling:off"
+      - name: Hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aufloesung2
+          path: ~/aus

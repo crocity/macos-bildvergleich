@@ -15,7 +15,7 @@ jobs:
           sw_vers | tee $HOME/aus/sw_vers.txt
           swift symbole/export.swift symbole/namen.tsv $HOME/aus
           cat $HOME/aus/fehlt.txt; head -40 $HOME/aus/messung.txt
-          ls $HOME/aus/pdf/regular | wc -l
+          ls $HOME/aus/png/regular | wc -l
       - name: Hochladen
         uses: actions/upload-artifact@v4
         with:

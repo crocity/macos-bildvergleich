@@ -31,10 +31,10 @@ jobs:
           r.join(" > ");
           EOF
           cat > $HOME/f.sh <<'EOF'
-          osa() { timeout 20 osascript "$@"; }
+          osa() { perl -e 'alarm shift; exec @ARGV' 20 osascript "$@"; }
           zustand() {
             V=$(osa -e 'tell application "System Events" to get name of first application process whose frontmost is true' 2>&1)
-            S=$(timeout 20 osascript -l JavaScript $HOME/stapel.js 2>&1)
+            S=$(osa -l JavaScript $HOME/stapel.js 2>&1)
             T=$(osa -e 'tell application "System Events" to if exists process "TextEdit" then return (visible of process "TextEdit") as text' 2>&1)
             W=$(osa -e 'tell application "System Events" to if exists process "TextEdit" then tell process "TextEdit" to get {name, value of attribute "AXMinimized"} of every window' 2>&1)
             echo "$1 | vorn=$V | textedit_sichtbar=$T | fenster(name..., minimiert...)=[$W] | stapel=$S" | tee -a $HOME/aus/zustand.txt

@@ -1,0 +1,49 @@
+# Hellmodus Teil 2 (11.12.2026): Kontrollzentrum und Spotlight hell/dunkel über Grau 128. Nur lesen.
+name: Hellmodus-kz
+on:
+  workflow_dispatch:
+jobs:
+  messen:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Werkzeug
+        run: |
+          brew install cliclick displayplacer >/dev/null 2>&1 || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || true
+          killall Finder Dock SystemUIServer ControlCenter 2>/dev/null || true; sleep 6
+          mkdir -p $HOME/aus; swiftc -O -o $HOME/werkzeug hellmodus/werkzeug.swift
+          $HOME/werkzeug bild 128 128 128 $HOME/grau128.png
+          osascript -e "tell application \"System Events\" to tell every desktop to set picture to POSIX file \"$HOME/grau128.png\"" || true
+      - name: Fotos
+        continue-on-error: true
+        run: |
+          set -x
+          foto() { screencapture -x -t png "$HOME/aus/$MODUS-$1.png"; }
+          for MODUS in hell dunkel; do
+            if [ $MODUS = hell ]; then D=false; else D=true; fi
+            osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $D" || true
+            sleep 4
+            osascript -e 'tell application "System Events" to tell process "ControlCenter" to get name of every menu bar item of menu bar 1' > $HOME/aus/kz-namen-$MODUS.txt 2>&1 || true
+            osascript -e 'tell application "System Events" to tell process "ControlCenter" to get position of every menu bar item of menu bar 1' >> $HOME/aus/kz-namen-$MODUS.txt 2>&1 || true
+            osascript -e 'tell application "System Events" to tell process "ControlCenter" to click (first menu bar item of menu bar 1 whose description is "Kontrollzentrum" or description is "Control Center")' || \
+              osascript -e 'tell application "System Events" to tell process "ControlCenter" to click menu bar item 2 of menu bar 1' || true
+            sleep 2; foto 10-kontrollzentrum
+            cliclick kp:esc || true; sleep 1
+            osascript -e 'tell application "System Events" to keystroke space using command down' || true
+            sleep 2; foto 11-spotlight
+            osascript -e 'tell application "System Events" to keystroke "rech"' || true
+            sleep 2; foto 12-spotlight-treffer
+            cliclick kp:esc kp:esc || true; sleep 1
+          done
+          ls -la $HOME/aus
+      - name: Ablegen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hellmodus-kz
+          path: ~/aus/
+          retention-days: 3

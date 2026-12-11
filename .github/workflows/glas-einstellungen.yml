@@ -1,0 +1,76 @@
+# Systemeinstellungen-Seitenleiste ueber einem fremden, kontrastreichen Fenster (Daniel 11.12.2026, Cloud-OS Kleinkram Punkt 4).
+# Frage: Scheint das Fenster dahinter durch die Seitenleiste (Glas), und wie stark gestreut? Nur fotografieren.
+name: Glas Einstellungen
+on:
+  workflow_dispatch:
+jobs:
+  bilder:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - name: Einrichten (Deutsch, 1920x1080, Transparenz AN)
+        run: |
+          brew install displayplacer >/dev/null 2>&1 || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || displayplacer "id:$ID res:1920x1080" || true
+          T="/Library/Application Support/com.apple.TCC/TCC.db"
+          for c in /usr/bin/osascript /bin/bash /bin/zsh; do
+            sudo sqlite3 "$T" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) VALUES('kTCCServiceAccessibility','$c',1,2,4,1,'UNUSED',0,$(date +%s));" || true
+          done
+          mkdir -p $HOME/aus; sw_vers > $HOME/aus/sw_vers.txt
+          echo "vorher: $(defaults read com.apple.universalaccess reduceTransparency 2>&1) $(defaults read com.apple.universalaccess reduceMotion 2>&1)" > $HOME/aus/ua.txt
+          defaults write com.apple.universalaccess reduceTransparency -bool false || true
+          defaults write com.apple.universalaccess reduceMotion -bool false || true
+          sudo -u $USER defaults -currentHost write com.apple.universalaccess reduceTransparency -bool false || true
+          echo "nachher: $(defaults read com.apple.universalaccess reduceTransparency 2>&1) $(defaults read com.apple.universalaccess reduceMotion 2>&1)" >> $HOME/aus/ua.txt
+          killall Finder Dock SystemUIServer ControlCenter NotificationCenter 2>/dev/null || true
+          sleep 6
+      - name: Streifenbild (schwarz/weiss, 8 px senkrecht + Schrift) erzeugen
+        run: |
+          python3 - <<'PY'
+          import os
+          W, H = 1600, 1000
+          z = bytearray()
+          for y in range(H):
+              for x in range(W):
+                  v = 255 if (x // 8) % 2 == 0 else 0
+                  if 400 <= y < 600: v = 255 if ((x // 40) + (y // 40)) % 2 == 0 else 0   # Schachbrett-Band
+                  z += bytes((v, v, v))
+          open(os.path.expanduser("~/streifen.ppm"), "wb").write(b"P6 %d %d 255\n" % (W, H) + z)
+          PY
+          sips -s format png ~/streifen.ppm --out ~/streifen.png >/dev/null
+      - name: Fotografieren (dunkel und hell)
+        run: |
+          for modus in true false; do
+            name=$([ $modus = true ] && echo dunkel || echo hell)
+            osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $modus" || true
+            sleep 3
+            killall Preview "System Settings" 2>/dev/null || true; sleep 1
+            open -a Preview ~/streifen.png; sleep 4
+            osascript -e 'tell application "System Events" to tell process "Preview" to set position of window 1 to {0, 33}' -e 'tell application "System Events" to tell process "Preview" to set size of window 1 to {1920, 1000}' || true
+            sleep 2
+            screencapture -x $HOME/aus/10-nur-streifen.$name.png
+            open -a "System Settings"; sleep 6
+            osascript -e 'tell application "System Events" to tell process "System Settings" to set position of window 1 to {300, 120}' || true
+            sleep 3
+            screencapture -x $HOME/aus/11-einstellungen-ueber-streifen.$name.png
+            screencapture -x -l $(osascript -e 'tell application "System Events" to tell process "System Settings" to get value of attribute "AXWindowNumber" of window 1' 2>/dev/null || echo 0) $HOME/aus/12-nur-fenster.$name.png 2>/dev/null || true
+            osascript -e 'tell application "System Events" to tell process "System Settings" to get {position, size} of window 1' > $HOME/aus/13-lage.$name.txt 2>&1 || true
+            # Gegenprobe: Preview vorn, Einstellungen dahinter (inaktiv) -- Seitenleiste ohne Fokus
+            osascript -e 'tell application "Preview" to activate'; sleep 2
+            osascript -e 'tell application "System Settings" to activate'; sleep 0.5
+            osascript -e 'tell application "System Events" to tell process "Preview" to set frontmost to true'; sleep 2
+            screencapture -x $HOME/aus/14-einstellungen-inaktiv.$name.png
+            # Gegenprobe: ueber dem Schreibtisch statt ueber dem Fenster
+            killall Preview; sleep 2
+            osascript -e 'tell application "System Settings" to activate'; sleep 2
+            screencapture -x $HOME/aus/15-einstellungen-ueber-schreibtisch.$name.png
+          done
+          ls -la $HOME/aus; cat $HOME/aus/ua.txt
+      - name: Hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: glas-einstellungen
+          path: ~/aus

@@ -51,7 +51,7 @@ jobs:
           killall Dock SystemUIServer ControlCenter 2>/dev/null || true
           sleep 5
           $HOME/flag | tee $HOME/aus/flag-kontrast.txt
-          for n in mehrfarbig 4 5; do
+          for n in mehrfarbig -1 0 1 2 3 4 5 6; do
             if [ $n = mehrfarbig ]; then defaults delete -g AppleAccentColor 2>/dev/null || true
             else defaults write -g AppleAccentColor -int $n; fi
             sleep 1
@@ -82,6 +82,28 @@ jobs:
             osascript -e 'tell application "Finder" to close every window' || true
           done
           ls -la $HOME/aus
+      - name: Menue-Hervorhebung
+        continue-on-error: true
+        run: |
+          set -x
+          defaults write com.apple.universalaccess increaseContrast -bool false || true
+          for g in 128; do $HOME/werkzeug bild $g $g $g $HOME/grau$g.png; done
+          osascript -e "tell application \"System Events\" to tell every desktop to set picture to POSIX file \"$HOME/grau128.png\"" || true
+          for MODUS in hell dunkel; do
+            if [ $MODUS = hell ]; then D=false; else D=true; fi
+            osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $D" || true
+            for n in 5 4; do
+              defaults write -g AppleAccentColor -int $n
+              killall Finder 2>/dev/null || true; sleep 4
+              osascript -e 'tell application "Finder" to activate' || true; sleep 1
+              osascript -e 'tell application "System Events" to click menu bar item 3 of menu bar 1 of process "Finder"' || cliclick c:120,12
+              sleep 1.5; cliclick m:160,60 m:170,62; sleep 1
+              screencapture -x -t png "$HOME/aus/hover-$MODUS-akzent-$n.png"
+              osascript -e 'tell application "System Events" to key code 53' || cliclick kp:esc
+              sleep 1
+            done
+          done
+          defaults delete -g AppleAccentColor 2>/dev/null || true
       - name: Ablegen
         if: always()
         uses: actions/upload-artifact@v4

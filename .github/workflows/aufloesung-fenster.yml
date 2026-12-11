@@ -1,0 +1,85 @@
+# Cloud-OS Auflösung Teil 2 (11.12.2026): Wie legt macOS Fenster nach einem Wechsel auf eine kleinere Auflösung?
+# Breite Fenster am rechten/linken Rand, Fenster unter dem Dock, gezoomtes Fenster. Vorher/Nachher Fotos + Rahmen (Punkte).
+name: Aufloesung Fenster
+on:
+  workflow_dispatch:
+jobs:
+  messen:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Einrichten
+        run: |
+          brew install displayplacer >/dev/null 2>&1 || true
+          T="/Library/Application Support/com.apple.TCC/TCC.db"
+          for c in /usr/bin/osascript /bin/bash /bin/zsh /usr/bin/python3; do
+            sudo sqlite3 "$T" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) VALUES('kTCCServiceAccessibility','$c',1,2,4,1,'UNUSED',0,$(date +%s));" || true
+          done
+          mkdir -p $HOME/aus; sw_vers > $HOME/aus/sw_vers.txt
+          displayplacer list > $HOME/aus/displayplacer-list.txt 2>&1 || true
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}'); echo "ID=$ID" >> $GITHUB_ENV
+          displayplacer "id:$ID res:1920x1080 scaling:off" || displayplacer "id:$ID res:1920x1080" || true
+          sleep 4
+          defaults read com.apple.dock > $HOME/aus/dock.txt 2>&1 || true
+      - name: Fenster aufstellen
+        run: |
+          cp aufloesung/lagen.py $HOME/lagen.py
+          S='tell application "System Events" to tell process'
+          # 1 Finder breit, an den RECHTEN Rand geschoben (ragt 300 pt hinaus)
+          osascript -e 'tell application "Finder" to make new Finder window to (path to home folder)' -e 'tell application "Finder" to activate'; sleep 2
+          osascript -e 'tell application "Finder" to set bounds of Finder window 1 to {700, 120, 2220, 800}'; sleep 1
+          # 2 Finder breit, an den LINKEN Rand (ragt 200 pt hinaus)
+          osascript -e 'tell application "Finder" to make new Finder window to (path to desktop folder)'; sleep 2
+          osascript -e 'tell application "Finder" to set bounds of Finder window 1 to {-200, 200, 1300, 700}'; sleep 1
+          # 3 Systemeinstellungen ganz rechts
+          open -a "System Settings"; sleep 6
+          osascript -e "$S \"System Settings\" to set position of window 1 to {1500, 300}"; sleep 1
+          # 4 TextEdit unter dem Dock (Unterkante 1150 > 1080)
+          open -a TextEdit; sleep 4
+          osascript -e 'tell application "TextEdit" to make new document' ; sleep 2
+          osascript -e "$S \"TextEdit\" to set position of window 1 to {300, 650}" -e "$S \"TextEdit\" to set size of window 1 to {900, 500}"; sleep 1
+          # 5 Safari breit gezogen, oben links bündig, fast ganzer Schirm
+          open -a Safari; sleep 6
+          osascript -e "$S \"Safari\" to set position of window 1 to {0, 40}" -e "$S \"Safari\" to set size of window 1 to {1900, 1000}"; sleep 1
+          # 6 Vorschau gezoomt (Fenster > Zoom)
+          python3 -c "
+          import os
+          W,H=600,400; z=bytearray()
+          for y in range(H):
+            for x in range(W): z+=bytes(((x*255)//W,(y*255)//H,128))
+          open(os.path.expanduser('~/bild.ppm'),'wb').write(b'P6 %d %d 255\n'%(W,H)+z)"
+          sips -s format png ~/bild.ppm --out ~/bild.png >/dev/null
+          open -a Preview ~/bild.png; sleep 5
+          osascript -e 'tell application "Preview" to activate' -e 'tell application "System Events" to tell process "Preview" to click menu item "Zoom" of menu "Window" of menu bar 1' || true
+          sleep 2
+          python3 $HOME/lagen.py 1920-vorher > $HOME/aus/01-1920-vorher.json
+          screencapture -x $HOME/aus/01-1920-vorher.png
+          cat $HOME/aus/01-1920-vorher.json
+      - name: Wechseln 1920 -> 1600 -> 1280 -> 1920
+        run: |
+          i=2
+          for r in 1600x900 1280x720 1920x1080; do
+            displayplacer "id:$ID res:$r scaling:off" || displayplacer "id:$ID res:$r" || echo "WECHSEL $r GESCHEITERT"
+            sleep 2; python3 $HOME/lagen.py "$r-2s" > $HOME/aus/0$i-$r-2s.json
+            sleep 6; python3 $HOME/lagen.py "$r-8s" > $HOME/aus/0$i-$r-8s.json
+            screencapture -x $HOME/aus/0$i-$r.png
+            displayplacer list | grep -E "^Resolution|^Scaling|^Origin" > $HOME/aus/0$i-$r-ist.txt || true
+            cat $HOME/aus/0$i-$r-8s.json; i=$((i+1))
+          done
+      - name: Neu geoeffnete Fenster bei 1280 (wohin legt macOS ein gemerktes Fenster?)
+        run: |
+          displayplacer "id:$ID res:1280x720 scaling:off" || true; sleep 4
+          osascript -e 'tell application "Finder" to close every Finder window' ; sleep 1
+          osascript -e 'tell application "Finder" to make new Finder window to (path to home folder)'; sleep 3
+          python3 $HOME/lagen.py 1280-neu > $HOME/aus/06-1280-neuer-finder.json
+          screencapture -x $HOME/aus/06-1280-neuer-finder.png
+          displayplacer "id:$ID res:1920x1080 scaling:off" || true; sleep 3
+          displayplacer list > $HOME/aus/displayplacer-list-ende.txt 2>&1 || true
+          ls -la $HOME/aus
+      - name: Hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aufloesung
+          path: ~/aus

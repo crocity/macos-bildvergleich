@@ -1,0 +1,137 @@
+# Tastatur in Menues der Menueleiste und im Dock-Menue (macOS 27): welche Zeile ist nach jeder Taste markiert, welches
+# Menue offen, bleibt das Fenster Main/Key? Daniel/Haupt-Sitzung 11.12.2026 (Thread „Menü-Tastatur“). Gemessen per AX
+# (AXSelected der Menueleisten-Eintraege und Menuezeilen) + Foto je Schritt. Nur lesen/fotografieren, keine Geheimnisse.
+name: Menue-Tastatur
+on:
+  workflow_dispatch:
+jobs:
+  messen:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash {0}
+    steps:
+      - name: Einrichten (Deutsch, 1920x1080)
+        run: |
+          brew install displayplacer cliclick >/dev/null 2>&1 || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || true
+          defaults write com.apple.TextEdit NSShowAppCentricOpenPanelInsteadOfUntitledFile -bool false
+          killall Finder Dock SystemUIServer 2>/dev/null; sleep 6
+          mkdir -p $HOME/aus
+          sw_vers > $HOME/aus/sw_vers.txt
+          open -a TextEdit; sleep 4
+          osascript -e 'tell application "TextEdit" to activate' -e 'tell application "TextEdit" to make new document' || true
+          sleep 2
+          osascript -e 'tell application "System Events" to tell process "TextEdit" to set position of window 1 to {400, 200}' \
+                    -e 'tell application "System Events" to tell process "TextEdit" to set size of window 1 to {900, 600}' || true
+      - name: Messen
+        run: |
+          cat > $HOME/z.applescript <<'AS'
+          on run argv
+            set marke to item 1 of argv
+            set aus to marke
+            tell application "System Events"
+              set vorn to name of first application process whose frontmost is true
+              set aus to aus & " | vorn=" & vorn
+              tell process "TextEdit"
+                try
+                  set aus to aus & " | AXMain=" & (value of attribute "AXMain" of window 1) & " AXFocused=" & (value of attribute "AXFocused" of window 1)
+                end try
+                set offen to "-"
+                repeat with mbi in menu bar items of menu bar 1
+                  try
+                    if (value of attribute "AXSelected" of mbi) is true then
+                      set offen to name of mbi
+                      set aus to aus & " | leiste=" & offen
+                      set zeilen to ""
+                      repeat with mi in menu items of menu 1 of mbi
+                        try
+                          if (value of attribute "AXSelected" of mi) is true then
+                            set zeilen to zeilen & "[" & (name of mi) & " enabled=" & (enabled of mi) & "]"
+                            try
+                              repeat with ui in menu items of menu 1 of mi
+                                if (value of attribute "AXSelected" of ui) is true then set zeilen to zeilen & " >unter[" & (name of ui) & "]"
+                              end repeat
+                            end try
+                          end if
+                        end try
+                      end repeat
+                      set aus to aus & " | markiert=" & zeilen
+                    end if
+                  end try
+                end repeat
+                if offen is "-" then set aus to aus & " | leiste=keins"
+              end tell
+            end tell
+            return aus
+          end run
+          AS
+          osa() { perl -e 'alarm shift; exec @ARGV' 15 osascript "$@"; }
+          n=0
+          z() { n=$((n+1)); osa $HOME/z.applescript "$(printf %02d $n)-$1" 2>&1 | tee -a $HOME/aus/zustand.txt; screencapture -x $HOME/aus/$(printf %02d $n)-$1.png; }
+          taste() { osa -e "tell application \"System Events\" to key code $1"; sleep 0.8; }
+          tippe() { osa -e "tell application \"System Events\" to keystroke \"$1\""; sleep 0.3; }
+          leiste() { # Mitte des Menueleisten-Eintrags $1 (Index) per echtem Klick
+            P=$(osa -e "tell application \"System Events\" to tell process \"TextEdit\" to get {position, size} of menu bar item $1 of menu bar 1" | tr -d ' ')
+            IFS=, read X Y B H <<< "$P"; cliclick c:$((X + B / 2)),$((Y + H / 2)); sleep 1.2; }
+          namen() { osa -e "tell application \"System Events\" to tell process \"TextEdit\" to get name of every menu bar item of menu bar 1" | tee -a $HOME/aus/zustand.txt; }
+          frontmost() { osa -e 'tell application "System Events" to tell process "TextEdit" to set frontmost to true'; sleep 1; }
+          namen
+          osa -e 'tell application "System Events" to tell process "TextEdit" to get {name, enabled} of every menu item of menu 1 of menu bar item 4 of menu bar 1' | sed 's/^/bearbeiten-zeilen=/' | tee -a $HOME/aus/zustand.txt
+          frontmost
+          # A) Bearbeiten (4) per Klick: nichts markiert? Runter/Hoch, Ueberlauf unten/oben
+          leiste 4; z klick-bearbeiten
+          taste 125; z runter1
+          taste 125; z runter2
+          taste 126; z hoch1
+          taste 126; z hoch2-oben
+          taste 126; z hoch3-ueberlauf
+          # B) Tippen springt
+          tippe s; z tippe-s
+          tippe p; z tippe-sp
+          sleep 2; tippe a; z tippe-a-nach-2s
+          # C) Rechts auf Zeile ohne Untermenue -> Nachbarmenue, Links zurueck
+          taste 126; taste 126; z vor-rechts
+          taste 124; z rechts1
+          taste 123; z links1
+          # D) Untermenue: Zeile mit Untermenue suchen (Suchen), Rechts oeffnet, Links schliesst, Esc
+          tippe such; z tippe-such
+          taste 124; z rechts-untermenue
+          taste 125; z unter-runter
+          taste 123; z links-im-unter
+          taste 124; z rechts-wieder
+          taste 53; z esc-im-unter
+          taste 53; z esc2
+          # E) Rechts am Ende der Leiste (Hilfe) und Links am Anfang (Apfel)
+          frontmost; leiste 1; z klick-apfel
+          taste 123; z apfel-links
+          taste 124; z danach-rechts
+          taste 53; sleep 0.5
+          # F) Return ohne Markierung, Leertaste mit Markierung (Darstellung -> harmlos? nur markieren und Esc)
+          frontmost; leiste 4; z klick-bearbeiten2
+          taste 36; z return-ohne-markierung
+          frontmost; leiste 4; taste 125; z markiert-vor-leertaste
+          taste 49; z leertaste
+          taste 53; sleep 0.5
+          # G) Esc nach Klick: Fenster bleibt Main
+          frontmost; leiste 3; z klick-ablage
+          taste 53; z esc-ablage
+          # H) Dock-Menue TextEdit (Rechtsklick), Pfeiltasten
+          P=$(osa -e 'tell application "System Events" to tell process "Dock" to get {position, size} of (first UI element of list 1 whose name is "TextEdit")' | tr -d ' ')
+          IFS=, read X Y B H <<< "$P"; cliclick rc:$((X + B / 2)),$((Y + H / 2)); sleep 1.5
+          dock() { n=$((n+1)); M=$(osa -e 'tell application "System Events" to tell process "Dock" to tell (first UI element of list 1 whose name is "TextEdit") to get name of (every menu item of menu 1 whose selected is true)' 2>&1); echo "$(printf %02d $n)-$1 | dock-markiert=[$M]" | tee -a $HOME/aus/zustand.txt; screencapture -x $HOME/aus/$(printf %02d $n)-$1.png; }
+          osa -e 'tell application "System Events" to tell process "Dock" to tell (first UI element of list 1 whose name is "TextEdit") to get name of every menu item of menu 1' | sed 's/^/dock-zeilen=/' | tee -a $HOME/aus/zustand.txt
+          dock dock-offen
+          taste 125; dock dock-runter1
+          taste 126; dock dock-hoch1
+          taste 126; dock dock-hoch2
+          taste 53; dock dock-esc
+          ls $HOME/aus | head -80
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: menue-tastatur
+          path: ~/aus

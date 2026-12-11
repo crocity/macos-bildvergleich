@@ -1,0 +1,81 @@
+# Hellmodus-Messung für Cloud-OS (11.12.2026): NSColor-Semantikfarben je Erscheinungsbild und Fotos der Oberflächen
+# (Titelleiste aktiv/inaktiv, Menü, Kontextmenü, Dock, Mitteilungsbanner, Alert, Materialien) hell UND dunkel,
+# über einfarbigem Hintergrund mit bekannter Farbe. Nur lesen, keine Geheimnisse.
+name: Hellmodus-messen
+on:
+  workflow_dispatch:
+jobs:
+  messen:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Werkzeug
+        run: |
+          brew install cliclick displayplacer >/dev/null 2>&1 || true
+          sudo pmset -a displaysleep 0 sleep 0 2>/dev/null || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          defaults write -g AppleLocale -string de_DE
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || true
+          killall Finder Dock SystemUIServer ControlCenter NotificationCenter 2>/dev/null || true
+          sleep 6
+          mkdir -p $HOME/aus
+          swiftc -O -o $HOME/werkzeug hellmodus/werkzeug.swift
+          sw_vers | tee $HOME/aus/sw_vers.txt
+          system_profiler SPDisplaysDataType | grep -E "Resolution|UI Looks" | tee $HOME/aus/schirm.txt || true
+          sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select client,service,auth_value from access where service in ('kTCCServiceAccessibility','kTCCServicePostEvent','kTCCServiceAppleEvents')" > $HOME/aus/tcc.txt 2>&1 || true
+      - name: Semantikfarben
+        run: $HOME/werkzeug farben $HOME/aus/nscolor.json && head -c 600 $HOME/aus/nscolor.json
+      - name: Hintergründe
+        run: |
+          for g in 0 128 255; do $HOME/werkzeug bild $g $g $g $HOME/grau$g.png; done
+      - name: Fotos hell und dunkel
+        continue-on-error: true
+        run: |
+          set -x
+          bg() { osascript -e "tell application \"System Events\" to tell every desktop to set picture to POSIX file \"$HOME/grau$1.png\"" || true; sleep 2; }
+          foto() { screencapture -x -t png "$HOME/aus/$MODUS-$1.png"; }
+          for MODUS in hell dunkel; do
+            if [ $MODUS = hell ]; then D=false; else D=true; fi
+            osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $D" || true
+            sleep 4
+            bg 128
+            osascript -e 'tell application "Finder" to close every window' || true
+            sleep 1; foto 01-schreibtisch
+            open ~ ; sleep 3
+            osascript -e 'tell application "Finder" to set bounds of front window to {300, 150, 1100, 650}' || true
+            sleep 1; foto 02-finder-aktiv
+            osascript -e 'tell application "System Events" to click menu bar item 3 of menu bar 1 of process "Finder"' || cliclick c:120,12
+            sleep 1.5; foto 04-menue-ablage
+            osascript -e 'tell application "System Events" to key code 53' || cliclick kp:esc
+            sleep 1
+            cliclick rc:1600,800 || true
+            sleep 1.5; foto 05-kontextmenue
+            cliclick kp:esc || true; sleep 1
+            open -a Calculator; sleep 3
+            foto 03-finder-inaktiv
+            osascript -e 'tell application "Calculator" to quit' || true
+            osascript -e 'display notification "Mitteilung zur Probe" with title "Hellmodus" subtitle "Cloud-OS"' || true
+            sleep 1.5; foto 06-banner
+            sleep 6
+            (osascript -e 'tell application "Finder" to activate' -e 'tell application "Finder" to display alert "Hellmodus-Probe" message "Cloud-OS misst die Farben des Hinweisfensters." buttons {"Abbrechen", "OK"} default button "OK"' >/dev/null 2>&1 &)
+            sleep 2.5; foto 07-alert
+            osascript -e 'tell application "System Events" to key code 53' || cliclick kp:esc
+            sleep 1
+            osascript -e 'tell application "Finder" to close every window' || true
+            for g in 0 128 255; do
+              bg $g
+              ($HOME/werkzeug material 4 &) ; sleep 2.5; foto 08-material-grau$g
+              sleep 2
+            done
+            cp $HOME/aus/material-lage.json $HOME/aus/material-lage-$MODUS.json 2>/dev/null || true
+          done
+          ls -la $HOME/aus
+      - name: Ablegen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hellmodus
+          path: ~/aus/
+          retention-days: 3

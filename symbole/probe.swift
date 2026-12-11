@@ -18,7 +18,7 @@ pdfKontext("a-rep") { ctx, box in
   img.representations.first!.draw(in: box); NSGraphicsContext.restoreGraphicsState() }
 // b) NSImageView -> dataWithPDF
 let v = NSImageView(frame: NSRect(origin: .zero, size: img.size)); v.image = img; v.imageScaling = .scaleNone
-v.dataWithPDF(inside: v.bounds).write(to: URL(fileURLWithPath: "\(aus)/b-view.pdf"))
+try! v.dataWithPDF(inside: v.bounds).write(to: URL(fileURLWithPath: "\(aus)/b-view.pdf"))
 // c) Text mit NSTextAttachment in PDF
 pdfKontext("c-text") { ctx, box in
   NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)

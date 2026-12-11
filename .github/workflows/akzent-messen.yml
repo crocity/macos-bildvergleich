@@ -48,8 +48,8 @@ jobs:
             $HOME/flag | grep -q increaseContrast=true && break
           done
           defaults write com.apple.universalaccess reduceTransparency -bool true 2>&1 || true
-          killall Dock SystemUIServer ControlCenter 2>/dev/null || true
-          sleep 5
+          killall Finder Dock SystemUIServer ControlCenter 2>/dev/null || true
+          sleep 6
           $HOME/flag | tee $HOME/aus/flag-kontrast.txt
           for n in mehrfarbig -1 0 1 2 3 4 5 6; do
             if [ $n = mehrfarbig ]; then defaults delete -g AppleAccentColor 2>/dev/null || true
@@ -65,6 +65,7 @@ jobs:
             if [ $MODUS = hell ]; then D=false; else D=true; fi
             osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $D" || true
             sleep 4
+            killall Finder 2>/dev/null || true; sleep 5
             bg 128
             osascript -e 'tell application "Finder" to close every window' || true
             sleep 1; foto 01-schreibtisch

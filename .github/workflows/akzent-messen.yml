@@ -1,0 +1,91 @@
+# Paket 2 für Cloud-OS (11.12.2026, docs/macos-abweichungen-paket2-2026-12-11.md): NSColor je Akzentfarbe
+# (AppleAccentColor) und mit „Kontrast erhöhen“ (com.apple.universalaccess increaseContrast), dazu Fotos mit erhöhtem
+# Kontrast hell/dunkel über Grau 128. Nur lesen, keine Geheimnisse.
+name: Akzent-messen
+on:
+  workflow_dispatch:
+jobs:
+  messen:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Werkzeug
+        run: |
+          brew install cliclick displayplacer >/dev/null 2>&1 || true
+          sudo pmset -a displaysleep 0 sleep 0 2>/dev/null || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || true
+          mkdir -p $HOME/aus
+          swiftc -O -o $HOME/werkzeug hellmodus/werkzeug.swift
+          swiftc -O -o $HOME/flag akzent/flag.swift
+          sw_vers | tee $HOME/aus/sw_vers.txt
+          $HOME/flag | tee $HOME/aus/flag-start.txt
+      - name: Akzentfarben
+        run: |
+          # AppleAccentColor: fehlt = Mehrfarbig, -1 Graphit, 0 Rot, 1 Orange, 2 Gelb, 3 Grün, 4 Blau, 5 Lila, 6 Pink.
+          # AppleHighlightColor gelöscht = Auswahlfarbe „Akzentfarbe“ (folgt dem Akzent).
+          defaults delete -g AppleHighlightColor 2>/dev/null || true
+          for n in mehrfarbig -1 0 1 2 3 4 5 6; do
+            if [ $n = mehrfarbig ]; then defaults delete -g AppleAccentColor 2>/dev/null || true
+            else defaults write -g AppleAccentColor -int $n; fi
+            sleep 1
+            $HOME/flag | tee $HOME/aus/flag-akzent-$n.txt
+            $HOME/werkzeug farben $HOME/aus/nscolor-akzent-$n.json
+          done
+          defaults delete -g AppleAccentColor 2>/dev/null || true
+      - name: Kontrast erhoehen
+        continue-on-error: true
+        run: |
+          set -x
+          for weg in "defaults write com.apple.universalaccess increaseContrast -bool true" \
+                     "sudo -u $USER defaults write com.apple.universalaccess increaseContrast -bool true" \
+                     "sudo defaults write /Users/$USER/Library/Preferences/com.apple.universalaccess increaseContrast -bool true"; do
+            sh -c "$weg" 2>&1 | tee -a $HOME/aus/kontrast-weg.txt || true
+            sleep 2
+            $HOME/flag | tee -a $HOME/aus/kontrast-weg.txt
+            $HOME/flag | grep -q increaseContrast=true && break
+          done
+          defaults write com.apple.universalaccess reduceTransparency -bool true 2>&1 || true
+          killall Dock SystemUIServer ControlCenter 2>/dev/null || true
+          sleep 5
+          $HOME/flag | tee $HOME/aus/flag-kontrast.txt
+          for n in mehrfarbig 4 5; do
+            if [ $n = mehrfarbig ]; then defaults delete -g AppleAccentColor 2>/dev/null || true
+            else defaults write -g AppleAccentColor -int $n; fi
+            sleep 1
+            $HOME/werkzeug farben $HOME/aus/nscolor-kontrast-akzent-$n.json
+          done
+          defaults delete -g AppleAccentColor 2>/dev/null || true
+          for g in 0 128 255; do $HOME/werkzeug bild $g $g $g $HOME/grau$g.png; done
+          bg() { osascript -e "tell application \"System Events\" to tell every desktop to set picture to POSIX file \"$HOME/grau$1.png\"" || true; sleep 2; }
+          foto() { screencapture -x -t png "$HOME/aus/kontrast-$MODUS-$1.png"; }
+          for MODUS in hell dunkel; do
+            if [ $MODUS = hell ]; then D=false; else D=true; fi
+            osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $D" || true
+            sleep 4
+            bg 128
+            osascript -e 'tell application "Finder" to close every window' || true
+            sleep 1; foto 01-schreibtisch
+            open ~ ; sleep 3
+            osascript -e 'tell application "Finder" to set bounds of front window to {300, 150, 1100, 650}' || true
+            sleep 1; foto 02-finder-aktiv
+            osascript -e 'tell application "System Events" to click menu bar item 3 of menu bar 1 of process "Finder"' || cliclick c:120,12
+            sleep 1.5; foto 04-menue-ablage
+            osascript -e 'tell application "System Events" to key code 53' || cliclick kp:esc
+            sleep 1
+            (osascript -e 'tell application "Finder" to activate' -e 'tell application "Finder" to display alert "Kontrast-Probe" message "Cloud-OS misst Ränder und Farben mit erhöhtem Kontrast." buttons {"Abbrechen", "OK"} default button "OK"' >/dev/null 2>&1 &)
+            sleep 2.5; foto 07-alert
+            osascript -e 'tell application "System Events" to key code 53' || cliclick kp:esc
+            sleep 1
+            osascript -e 'tell application "Finder" to close every window' || true
+          done
+          ls -la $HOME/aus
+      - name: Ablegen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: akzent
+          path: ~/aus/
+          retention-days: 3

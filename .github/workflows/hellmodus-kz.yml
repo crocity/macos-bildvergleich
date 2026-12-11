@@ -27,10 +27,8 @@ jobs:
             if [ $MODUS = hell ]; then D=false; else D=true; fi
             osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $D" || true
             sleep 4
-            osascript -e 'tell application "System Events" to tell process "ControlCenter" to get name of every menu bar item of menu bar 1' > $HOME/aus/kz-namen-$MODUS.txt 2>&1 || true
-            osascript -e 'tell application "System Events" to tell process "ControlCenter" to get position of every menu bar item of menu bar 1' >> $HOME/aus/kz-namen-$MODUS.txt 2>&1 || true
-            osascript -e 'tell application "System Events" to tell process "ControlCenter" to click (first menu bar item of menu bar 1 whose description is "Kontrollzentrum" or description is "Control Center")' || \
-              osascript -e 'tell application "System Events" to tell process "ControlCenter" to click menu bar item 2 of menu bar 1' || true
+            for X in 1743 1755 1731; do screencapture -x -t png -R $((X-20)),0,40,24 "$HOME/aus/$MODUS-symbol-$X.png"; done
+            cliclick c:1743,12 || true
             sleep 2; foto 10-kontrollzentrum
             cliclick kp:esc || true; sleep 1
             osascript -e 'tell application "System Events" to keystroke space using command down' || true

@@ -1,0 +1,185 @@
+# Paket 3 für Cloud-OS (11.12.2026, docs/macos-abweichungen-paket3-2026-12-11.md): Tastaturzugang ⌃F2 (Menüleiste), ⌃F3 (Dock),
+# ⌃F8 (Statusmenüs), ⌃F7 (Tastaturnavigation). Je Schritt: AX-Zustand (markierter Leisteneintrag, offenes Menü, markiertes
+# Dock-Objekt, vorderes Programm, Fokus) + Foto. Nur lesen/fotografieren, keine Geheimnisse.
+name: Tastaturzugang
+on:
+  workflow_dispatch:
+jobs:
+  messen:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash {0}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Einrichten (Deutsch, 1920x1080)
+        run: |
+          brew install displayplacer cliclick >/dev/null 2>&1 || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || true
+          defaults write com.apple.TextEdit NSShowAppCentricOpenPanelInsteadOfUntitledFile -bool false
+          killall Finder Dock SystemUIServer 2>/dev/null; sleep 6
+          mkdir -p $HOME/aus
+          sw_vers > $HOME/aus/sw_vers.txt
+          swiftc -O -o $HOME/fokus tastaturzugang/fokus.swift 2>&1 | tail -3
+          defaults read com.apple.symbolichotkeys AppleSymbolicHotKeys > $HOME/aus/symbolichotkeys.txt 2>&1
+          defaults read -g AppleKeyboardUIMode > $HOME/aus/keyboarduimode-start.txt 2>&1
+          open -a TextEdit; sleep 4
+          osascript -e 'tell application "TextEdit" to activate' -e 'tell application "TextEdit" to make new document' || true
+          sleep 2
+          osascript -e 'tell application "System Events" to tell process "TextEdit" to set position of window 1 to {400, 200}' \
+                    -e 'tell application "System Events" to tell process "TextEdit" to set size of window 1 to {900, 600}' || true
+      - name: Messen
+        run: |
+          cat > $HOME/z.applescript <<'AS'
+          on run argv
+            set aus to item 1 of argv
+            tell application "System Events"
+              set vorn to name of first application process whose frontmost is true
+              set aus to aus & " | vorn=" & vorn
+              try
+                tell process "TextEdit" to set aus to aus & " | TE-AXMain=" & (value of attribute "AXMain" of window 1) & " TE-AXFocused=" & (value of attribute "AXFocused" of window 1)
+              end try
+              set sel to ""
+              try
+                tell process vorn
+                  repeat with mbi in menu bar items of menu bar 1
+                    try
+                      if (value of attribute "AXSelected" of mbi) is true then
+                        set sel to sel & "[" & name of mbi
+                        try
+                          set m to menu 1 of mbi
+                          set sel to sel & " menue=" & (count of menu items of m)
+                          repeat with mi in menu items of m
+                            try
+                              if (value of attribute "AXSelected" of mi) is true then set sel to sel & " zeile=" & name of mi
+                            end try
+                          end repeat
+                        end try
+                        set sel to sel & "]"
+                      end if
+                    end try
+                  end repeat
+                end tell
+              end try
+              set aus to aus & " | leiste=" & sel
+              set st to ""
+              try
+                tell process "SystemUIServer"
+                  repeat with mbi in menu bar items of menu bar 1
+                    try
+                      if (value of attribute "AXSelected" of mbi) is true then set st to st & "[" & (description of mbi) & "]"
+                    end try
+                  end repeat
+                end tell
+              end try
+              try
+                tell process "ControlCenter"
+                  repeat with mbi in menu bar items of menu bar 1
+                    try
+                      if (value of attribute "AXSelected" of mbi) is true then set st to st & "[CC:" & (description of mbi) & "]"
+                    end try
+                  end repeat
+                end tell
+              end try
+              set aus to aus & " | status=" & st
+              set d to ""
+              try
+                tell process "Dock"
+                  repeat with ui in UI elements of list 1
+                    try
+                      if (value of attribute "AXSelected" of ui) is true then set d to d & "[" & name of ui & "]"
+                    end try
+                  end repeat
+                  try
+                    set d to d & " dockmenue=" & (name of every menu item of menu 1 of (first UI element of list 1 whose (value of attribute "AXSelected") is true))
+                  end try
+                  try
+                    set p to position of list 1
+                    set d to d & " dockpos=" & (item 1 of p) & "," & (item 2 of p)
+                  end try
+                end tell
+              end try
+              set aus to aus & " | dock=" & d
+            end tell
+            return aus
+          end run
+          AS
+          osa() { perl -e 'alarm shift; exec @ARGV' 15 osascript "$@"; }
+          n=0
+          z() { n=$((n+1)); s="$(printf %02d $n)-$1"; { osa $HOME/z.applescript "$s" 2>&1; echo "   $($HOME/fokus 2>&1)"; } | tee -a $HOME/aus/zustand.txt; screencapture -x $HOME/aus/$s.png; }
+          taste() { osa -e "tell application \"System Events\" to key code $1"; sleep 0.9; }
+          ctaste() { osa -e "tell application \"System Events\" to key code $1 using control down"; sleep 1.2; }
+          tippe() { osa -e "tell application \"System Events\" to keystroke \"$1\""; sleep 0.6; }
+          vorn() { osa -e 'tell application "TextEdit" to activate'; sleep 1.2; }
+          leiste() { P=$(osa -e "tell application \"System Events\" to tell process \"TextEdit\" to get {position, size} of menu bar item $1 of menu bar 1" | tr -d ' ')
+            IFS=, read X Y B H <<< "$P"; cliclick c:$((X + B / 2)),$((Y + H / 2)); sleep 1.2; }
+          osa -e 'tell application "System Events" to tell process "Dock" to get name of every UI element of list 1' | sed 's/^/dock-objekte=/' | tee -a $HOME/aus/zustand.txt
+          # F2=120 F3=99 F7=98 F8=100; Pfeile 123 links 124 rechts 125 runter 126 hoch; Return 36, Leertaste 49, Esc 53, Tab 48
+          vorn; z start
+          # A) ⌃F2 Menüleiste
+          ctaste 120; z cf2
+          taste 124; z cf2-rechts1
+          taste 124; z cf2-rechts2
+          taste 123; z cf2-links1
+          taste 125; z cf2-runter
+          taste 125; z cf2-runter2
+          taste 53; z cf2-esc1
+          taste 53; z cf2-esc2
+          vorn; ctaste 120; z cf2b
+          taste 123; z cf2b-links-am-apfel
+          taste 36; z cf2b-return
+          taste 53; z cf2b-esc1
+          taste 53; z cf2b-esc2
+          vorn; ctaste 120; z cf2c
+          taste 49; z cf2c-leertaste
+          taste 53; taste 53; z cf2c-esc-esc
+          vorn; ctaste 120; tippe f; z cf2d-tippe-f
+          taste 53; taste 53; z cf2d-esc
+          vorn; ctaste 120; z cf2e; ctaste 120; z cf2e-nochmal
+          taste 53; taste 53
+          # B) ⌃F2 bei offenem Menü (Klick auf Bearbeiten)
+          vorn; leiste 4; z klick-bearbeiten
+          ctaste 120; z offen-cf2
+          taste 53; taste 53; z offen-esc
+          # C) ⌃F8 Statusmenüs
+          vorn; ctaste 100; z cf8
+          taste 123; z cf8-links
+          taste 124; z cf8-rechts
+          taste 53; z cf8-esc
+          taste 53; z cf8-esc2
+          # D) ⌃F3 Dock
+          vorn; ctaste 99; z cf3
+          taste 124; z cf3-rechts1
+          taste 124; z cf3-rechts2
+          taste 123; z cf3-links1
+          taste 126; z cf3-hoch
+          taste 53; z cf3-hoch-esc
+          taste 53; z cf3-esc2
+          vorn; ctaste 99; tippe t; z cf3-tippe-t
+          taste 53; z cf3-tippe-esc
+          vorn; ctaste 99; taste 124; taste 124; z cf3r-vor-return
+          taste 36; sleep 2; z cf3r-return
+          vorn; z zurueck-textedit
+          vorn; ctaste 99; ctaste 99; z cf3-zweimal
+          taste 53
+          # E) ⌃F3 bei ausgeblendetem Dock
+          defaults write com.apple.dock autohide -bool true; killall Dock; sleep 4
+          vorn; z autohide-start
+          ctaste 99; sleep 1; z autohide-cf3
+          taste 124; z autohide-rechts
+          taste 53; sleep 1.5; z autohide-esc
+          defaults write com.apple.dock autohide -bool false; killall Dock; sleep 4
+          # F) ⌃F7
+          vorn; ctaste 98; z cf7
+          defaults read -g AppleKeyboardUIMode > $HOME/aus/keyboarduimode-nach-cf7.txt 2>&1
+          ctaste 98; z cf7-zweimal
+          defaults read -g AppleKeyboardUIMode > $HOME/aus/keyboarduimode-nach-cf7-2.txt 2>&1
+          ls $HOME/aus | wc -l
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tastaturzugang
+          path: ~/aus

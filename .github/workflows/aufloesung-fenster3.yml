@@ -1,0 +1,79 @@
+# Cloud-OS Auflösung Teil 2, Lauf 3 (11.12.2026): wie Lauf 2, aber die Fenster werden mit ECHTEN Mausbewegungen
+# (cliclick, Titelleiste/Ecke ziehen) an den Rand geschoben bzw. breit gezogen -- Lauf 2 zeigte, dass macOS per
+# Bedienungshilfe gesetzte Rahmen beim Wechsel verwirft. Fälle:
+#  R TextEdit fall-r: Titelleiste nach rechts gezogen, ragt rechts hinaus
+#  L TextEdit fall-l: Titelleiste nach links gezogen, ragt links hinaus
+#  U TextEdit fall-u: Titelleiste nach unten gezogen, ragt unter das Dock
+#  W Safari: rechte untere Ecke bis fast an den Rand gezogen (breit, hoch)
+#  F Systemeinstellungen: Titelleiste nach rechts gezogen
+name: Aufloesung Fenster 3
+on:
+  workflow_dispatch:
+jobs:
+  messen:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Einrichten
+        run: |
+          set +e
+          brew install displayplacer cliclick >/dev/null 2>&1
+          T="/Library/Application Support/com.apple.TCC/TCC.db"
+          for c in /usr/bin/osascript /bin/bash /bin/zsh /usr/bin/python3 /opt/homebrew/bin/cliclick; do
+            sudo sqlite3 "$T" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) VALUES('kTCCServiceAccessibility','$c',1,2,4,1,'UNUSED',0,$(date +%s));"
+          done
+          mkdir -p $HOME/aus; cp aufloesung/lagen.py $HOME/lagen.py
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}'); echo "ID=$ID" >> $GITHUB_ENV
+          displayplacer "id:$ID res:1920x1080 scaling:off"; sleep 4
+      - name: Fenster oeffnen und mit der Maus ziehen
+        run: |
+          set +e
+          C=$(command -v cliclick)
+          lage() { python3 $HOME/lagen.py x | python3 -c "
+          import json,sys; d=json.load(sys.stdin)
+          for w in d['fenster']:
+              if '$1' in (w['app']+' '+w['titel']): print(w['x'],w['y'],w['b'],w['h']); break"; }
+          zieh() { # zieh <x1> <y1> <x2> <y2> : Maus gedrueckt in Schritten
+            $C -e 30 m:$1,$2 dd:$1,$2 w:200 dm:$(( ($1+$3)/2 )),$(( ($2+$4)/2 )) w:150 dm:$3,$4 w:200 du:$3,$4; sleep 1; }
+          for n in r l u; do printf "Fall %s\n" $n > $HOME/fall-$n.txt; done
+          open -a TextEdit $HOME/fall-r.txt; sleep 5; open -a TextEdit $HOME/fall-l.txt; sleep 3; open -a TextEdit $HOME/fall-u.txt; sleep 3
+          open -a Safari; sleep 6; open -a "System Settings"; sleep 6
+          python3 $HOME/lagen.py nach-oeffnen > $HOME/aus/00-nach-oeffnen.json
+          # R
+          osascript -e 'tell application "TextEdit" to activate' -e 'tell application "System Events" to tell process "TextEdit" to perform action "AXRaise" of (first window whose name contains "fall-r")'; sleep 1
+          read x y b h < <(lage fall-r); echo "R vorher $x $y $b $h"; zieh $((x+b/2)) $((y+12)) $((x+b/2+1250)) $((y+12+200))
+          # L
+          osascript -e 'tell application "System Events" to tell process "TextEdit" to perform action "AXRaise" of (first window whose name contains "fall-l")'; sleep 1
+          read x y b h < <(lage fall-l); echo "L vorher $x $y $b $h"; zieh $((x+b/2)) $((y+12)) $((x+b/2-450)) $((y+12+300))
+          # U
+          osascript -e 'tell application "System Events" to tell process "TextEdit" to perform action "AXRaise" of (first window whose name contains "fall-u")'; sleep 1
+          read x y b h < <(lage fall-u); echo "U vorher $x $y $b $h"; zieh $((x+b/2)) $((y+12)) $((x+b/2+200)) $((y+12+680))
+          # W: Safari-Ecke
+          osascript -e 'tell application "Safari" to activate'; sleep 1
+          read x y b h < <(lage Safari); echo "W vorher $x $y $b $h"; zieh $((x+b-3)) $((y+h-3)) 1905 990
+          read x y b h < <(lage Safari); zieh $((x+b/2)) $((y+12)) $((x+b/2-280)) $((y+12))
+          # F: Systemeinstellungen nach rechts
+          osascript -e 'tell application "System Settings" to activate'; sleep 1
+          read x y b h < <(lage "System Setting"); echo "F vorher $x $y $b $h"; zieh $((x+b/2)) $((y+14)) $((x+b/2+900)) $((y+14+150))
+          sleep 2
+          python3 $HOME/lagen.py 1920-vorher > $HOME/aus/01-1920-vorher.json
+          screencapture -x $HOME/aus/01-1920-vorher.png
+      - name: Wechseln
+        run: |
+          set +e
+          i=2
+          for r in 1600x900 1280x720 1920x1080 1600x900; do
+            displayplacer "id:$ID res:$r scaling:off"
+            sleep 0.5; python3 $HOME/lagen.py "$r-0.5s" > $HOME/aus/0$i-$r-a.json
+            sleep 7.5; python3 $HOME/lagen.py "$r-8s" > $HOME/aus/0$i-$r-c.json
+            screencapture -x $HOME/aus/0$i-$r.png
+            i=$((i+1))
+          done
+          displayplacer "id:$ID res:1920x1080 scaling:off"
+      - name: Hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aufloesung3
+          path: ~/aus

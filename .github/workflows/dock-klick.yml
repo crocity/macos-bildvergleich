@@ -9,7 +9,7 @@ on:
 jobs:
   messen:
     runs-on: xcode-27
-    timeout-minutes: 25
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash {0}
@@ -68,20 +68,20 @@ jobs:
           $HOME/zustand.sh 00-grund
       - name: (a) Fenster sichtbar, aber hinter Finder
         run: |
-          osascript -e 'tell application "Finder" to activate' -e 'tell application "Finder" to make new Finder window' -e 'tell application "Finder" to set bounds of window 1 to {100, 100, 1400, 850}'
+          open -a Terminal; sleep 3
+          osascript -e 'tell application "System Events" to tell process "Terminal" to set position of window 1 to {100, 100}' -e 'tell application "System Events" to tell process "Terminal" to set size of window 1 to {1300, 750}'
           sleep 2
           $HOME/zustand.sh a1-vorher
           $HOME/dockklick.sh TextEdit; sleep 2
           $HOME/zustand.sh a2-nach-klick
           $HOME/dockklick.sh TextEdit; sleep 2
           $HOME/zustand.sh a3-nach-zweitem-klick
-          osascript -e 'tell application "Finder" to close every window'
       - name: (b1) alle minimiert, A zuletzt
         run: |
           $HOME/zwei.sh
           osascript -e 'tell application "TextEdit" to set miniaturized of (first window whose name is "Ohne Titel 2") to true'; sleep 2
           osascript -e 'tell application "TextEdit" to set miniaturized of (first window whose name is "Ohne Titel") to true'; sleep 2
-          osascript -e 'tell application "Finder" to activate'; sleep 1
+          open -a Terminal; sleep 2
           $HOME/zustand.sh b1-1-vorher
           $HOME/dockklick.sh TextEdit; sleep 2
           $HOME/zustand.sh b1-2-nach-klick
@@ -120,22 +120,23 @@ jobs:
         run: |
           $HOME/zwei.sh
           osascript -e 'tell application "TextEdit" to close every window saving no'; sleep 1
-          osascript -e 'tell application "Finder" to activate'; sleep 1
+          open -a Terminal; sleep 2
           $HOME/zustand.sh d1-textedit-vorher
           $HOME/dockklick.sh TextEdit; sleep 3
           $HOME/zustand.sh d2-textedit-nach-klick
           $HOME/dockklick.sh TextEdit; sleep 3
           $HOME/zustand.sh d3-textedit-zweiter-klick
           open -a Safari; sleep 6
-          osascript -e 'tell application "Safari" to close every window'; sleep 1
-          osascript -e 'tell application "Finder" to activate'; sleep 1
-          S=$(osascript -e 'tell application "Safari" to count windows'); echo "d4-safari-vorher fenster=$S" | tee -a $HOME/aus/zustand.txt
+          osascript -e 'tell application "System Events" to tell process "Safari" to set frontmost to true'; sleep 1
+          for i in 1 2 3; do osascript -e 'tell application "System Events" to keystroke "w" using command down'; sleep 1; done
+          open -a Terminal; sleep 2
+          S=$(osascript -e 'tell application "System Events" to count windows of process "Safari"'); echo "d4-safari-vorher fenster=$S" | tee -a $HOME/aus/zustand.txt
           $HOME/dockklick.sh Safari; sleep 3
-          S=$(osascript -e 'tell application "Safari" to count windows'); V=$(osascript -e 'tell application "System Events" to get name of first application process whose frontmost is true')
+          S=$(osascript -e 'tell application "System Events" to count windows of process "Safari"'); V=$(osascript -e 'tell application "System Events" to get name of first application process whose frontmost is true')
           echo "d5-safari-nach-klick fenster=$S vorn=$V" | tee -a $HOME/aus/zustand.txt
           screencapture -x $HOME/aus/d5-safari-nach-klick.png
           $HOME/dockklick.sh Safari; sleep 3
-          S=$(osascript -e 'tell application "Safari" to count windows'); echo "d6-safari-zweiter-klick fenster=$S" | tee -a $HOME/aus/zustand.txt
+          S=$(osascript -e 'tell application "System Events" to count windows of process "Safari"'); echo "d6-safari-zweiter-klick fenster=$S" | tee -a $HOME/aus/zustand.txt
           sw_vers | tee $HOME/aus/sw_vers.txt
       - name: Hochladen
         if: always()

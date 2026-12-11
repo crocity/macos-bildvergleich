@@ -24,8 +24,12 @@ jobs:
           defaults write com.apple.universalaccess reduceMotion -bool false || true
           sudo -u $USER defaults -currentHost write com.apple.universalaccess reduceTransparency -bool false || true
           echo "nachher: $(defaults read com.apple.universalaccess reduceTransparency 2>&1) $(defaults read com.apple.universalaccess reduceMotion 2>&1)" >> $HOME/aus/ua.txt
-          killall Finder Dock SystemUIServer ControlCenter NotificationCenter 2>/dev/null || true
-          sleep 6
+          # wie spotlight/runde5.sh:22-23 (Lauf 7, Glas wirkte): Einstellungsdienst und Oberflaechen-Prozesse neu
+          killall -u "$USER" cfprefsd 2>/dev/null || true; sleep 1
+          killall universalaccessd 2>/dev/null || true
+          killall Finder Dock SystemUIServer ControlCenter NotificationCenter WindowManager 2>/dev/null || true
+          sleep 8
+          echo "nach Neustart: $(defaults read com.apple.universalaccess reduceTransparency 2>&1)" >> $HOME/aus/ua.txt
       - name: Streifenbild (schwarz/weiss, 8 px senkrecht + Schrift) erzeugen
         run: |
           python3 - <<'PY'
@@ -51,6 +55,7 @@ jobs:
             osascript -e 'tell application "System Events" to tell process "Preview" to set position of window 1 to {0, 33}' -e 'tell application "System Events" to tell process "Preview" to set size of window 1 to {1920, 1000}' || true
             sleep 2
             screencapture -x $HOME/aus/10-nur-streifen.$name.png
+            # Gegenprobe Transparenz: Menueleiste ueber dem Streifenfenster (durchsichtig -> Streifen/Unschaerfe sichtbar)
             open -a "System Settings"; sleep 6
             osascript -e 'tell application "System Events" to tell process "System Settings" to set position of window 1 to {300, 120}' || true
             sleep 3

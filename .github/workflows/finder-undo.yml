@@ -1,0 +1,88 @@
+# Finder ⌘Z mehrstufig (familycloud #11, 13.12.2026): Wortlaut von „Widerrufen …“/„Wiederholen …“ im Menü Bearbeiten nach
+# Umbenennen, Neuer Ordner, Duplizieren, Bewegen (⌥⌘V), In den Papierkorb; danach ⌘Z schrittweise + ⇧⌘Z, je Schritt Menütext,
+# markierte Zeilen (AX) und Foto. Zweites Fenster (⌘N): zeigt es denselben Widerrufen-Text (globaler Stapel) oder keinen?
+# Nur System Events (kein „tell application Finder“, das hängt an der Automationsfreigabe), jeder Aufruf höchstens 20 s.
+name: Finder-Undo
+on:
+  workflow_dispatch:
+jobs:
+  messen:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash {0}
+    steps:
+      - name: Einrichten (Deutsch, 1920x1080, Testordner)
+        run: |
+          brew install displayplacer cliclick >/dev/null 2>&1 || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || true
+          defaults write com.apple.finder FXPreferredViewStyle -string Nlsv
+          killall Finder Dock SystemUIServer 2>/dev/null; sleep 6
+          mkdir -p $HOME/aus $HOME/T/ziel $HOME/U
+          for n in anna berta carl dora; do echo $n > $HOME/T/$n.txt; done
+          sw_vers > $HOME/aus/sw_vers.txt
+          open $HOME/T; sleep 4
+      - name: Messen
+        run: |
+          osa() { perl -e 'alarm shift; exec @ARGV' 20 osascript "$@"; }
+          cat > $HOME/sel.applescript <<'AS'
+          tell application "System Events" to tell process "Finder"
+            set r to "fenster=" & (name of window 1) & " markiert="
+            try
+              repeat with x in (entire contents of window 1)
+                try
+                  if role of x is "AXOutline" then
+                    repeat with rw in (rows of x)
+                      if selected of rw then
+                        try
+                          set r to r & (value of text field 1 of UI element 1 of rw) & ";"
+                        on error
+                          set r to r & (name of UI element 1 of rw) & ";"
+                        end try
+                      end if
+                    end repeat
+                    exit repeat
+                  end if
+                end try
+              end repeat
+            end try
+            return r
+          end tell
+          AS
+          n=0
+          vorn() { osa -e 'tell application "System Events" to tell process "Finder" to set frontmost to true'; sleep 0.8; }
+          bearb() { # Menü Bearbeiten per echtem Klick öffnen (dann sind die Titel validiert), lesen, Foto, Esc
+            P=$(osa -e 'tell application "System Events" to tell process "Finder" to get {position, size} of menu bar item "Bearbeiten" of menu bar 1' | tr -d ' ')
+            IFS=, read X Y B H <<< "$P"; cliclick c:$((X + B / 2)),$((Y + H / 2)); sleep 1
+            M=$(osa -e 'tell application "System Events" to tell process "Finder" to get {name, enabled} of menu items 1 thru 2 of menu 1 of menu bar item "Bearbeiten" of menu bar 1' 2>&1)
+            screencapture -x $HOME/aus/$(printf %02d $n)-$1-menue.png
+            osa -e 'tell application "System Events" to key code 53'; sleep 0.6
+            echo "menue=[$M]"
+          }
+          z() { n=$((n+1)); vorn; S=$(osa $HOME/sel.applescript 2>&1); screencapture -x $HOME/aus/$(printf %02d $n)-$1.png; B=$(bearb $1); echo "$(printf %02d $n)-$1 | $S | $B" | tee -a $HOME/aus/zustand.txt; }
+          k() { osa -e "tell application \"System Events\" to keystroke \"$1\"$2"; sleep ${3:-1}; }
+          kc() { osa -e "tell application \"System Events\" to key code $1$2"; sleep ${3:-1}; }
+          waehle() { vorn; k "$1" "" 1.5; }   # Tippen wählt per Anfangsbuchstaben
+          vorn; z start
+          waehle anna; kc 36 "" 1.5; k anton "" 0.5; kc 36 "" 1.5; z umbenannt
+          kc 45 " using {shift down, command down}" 1.5; kc 36 "" 1.5; z neuer-ordner
+          waehle berta; k d " using command down" 2; z dupliziert
+          waehle anton; k c " using command down"; waehle ziel; kc 125 " using command down" 2; k v " using {option down, command down}" 2; kc 126 " using command down" 2; z bewegt
+          waehle carl; kc 51 " using command down" 2; z papierkorb
+          waehle dora; k c " using command down"; waehle ziel; kc 125 " using command down" 2; k v " using command down" 2; kc 126 " using command down" 2; z kopiert
+          # zweites Fenster: gleicher Stapel?
+          k n " using command down" 3; z zweites-fenster
+          k w " using command down" 2; z erstes-wieder
+          for i in 1 2 3 4 5 6 7; do k z " using command down" 2.5; z widerrufen$i; done
+          k z " using {shift down, command down}" 2.5; z wiederholen1
+          k z " using {shift down, command down}" 2.5; z wiederholen2
+          ls -la $HOME/T $HOME/T/ziel >> $HOME/aus/zustand.txt; ls $HOME/.Trash >> $HOME/aus/zustand.txt 2>&1
+          ls $HOME/aus | head -80
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: finder-undo
+          path: ~/aus

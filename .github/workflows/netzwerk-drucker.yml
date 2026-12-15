@@ -1,0 +1,96 @@
+# Netzwerk, WLAN, VPN, Drucker & Scanner (Cloud-OS netzwerk-drucker, 15.12.2026). Nur fotografieren und Texte lesen.
+name: Netzwerk Drucker
+on:
+  workflow_dispatch:
+jobs:
+  bilder:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - name: Einrichten (Deutsch, 1920x1080)
+        run: |
+          brew install displayplacer >/dev/null 2>&1 || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          defaults write -g AppleLocale de_DE
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || true
+          T="/Library/Application Support/com.apple.TCC/TCC.db"
+          for c in /usr/bin/osascript /bin/bash /bin/zsh; do
+            sudo sqlite3 "$T" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) VALUES('kTCCServiceAccessibility','$c',1,2,4,1,'UNUSED',0,$(date +%s));" || true
+          done
+          mkdir -p $HOME/aus; sw_vers > $HOME/aus/sw_vers.txt
+          killall -u "$USER" cfprefsd 2>/dev/null || true; sleep 2
+      - name: Texte (Erweiterungen, Menue)
+        run: |
+          A=$HOME/aus/texte; mkdir -p $A
+          ls /System/Library/ExtensionKit/Extensions > $A/erweiterungen-alle.txt || true
+          for d in /System/Library/ExtensionKit/Extensions/*; do
+            n=$(basename "$d"); echo "$n" | grep -q -i -E "network|wifi|wi-fi|vpn|print|scan|firewall" || continue
+            find "$d" \( -name '*.loctable' -o -path '*de.lproj/*.strings' -o -path '*de.lproj/*.stringsdict' \) 2>/dev/null | while read -r f; do
+              out="$A/$n.$(basename "$f").txt"
+              if [[ "$f" == *.loctable ]]; then plutil -convert json -o - "$f" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); de=d.get("de") or {}; en=d.get("en") or {}; [print(repr(k),"=>",repr(de.get(k)),"|",repr(en.get(k))) for k in sorted(set(de)|set(en))]' > "$out" || true
+              else plutil -p "$f" > "$out" 2>/dev/null || true; fi
+            done
+          done
+          for d in /System/Library/CoreServices/ControlCenter.app /System/Library/CoreServices/AddPrinter.app; do
+            [ -e "$d" ] || continue; n=$(basename "$d")
+            find "$d" -name '*.loctable' 2>/dev/null | while read -r f; do
+              case "$(basename "$f")" in *WiFi*|*Wifi*|*Network*|*Localizable*|*Main*) ;; *) [ "$n" = ControlCenter.app ] && continue ;; esac
+              plutil -convert json -o - "$f" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); de=d.get("de") or {}; en=d.get("en") or {}; [print(repr(k),"=>",repr(de.get(k)),"|",repr(en.get(k))) for k in sorted(set(de)|set(en))]' > "$A/$n.$(basename "$f").txt" || true
+            done
+          done
+          ls -la $A | head -120
+      - name: Fotografieren (hell und dunkel)
+        run: |
+          baum() { osascript -e 'tell application "System Events" to tell process "System Settings" to get entire contents of window 1' > "$1" 2>&1 || true; }
+          klick() { osascript -e "tell application \"System Events\" to tell process \"System Settings\"
+            set k to (every button of entire contents of window 1 whose name contains \"$1\")
+            if (count of k) > 0 then click item 1 of k
+          end tell" > "$2" 2>&1 || true; }
+          for modus in false true; do
+            name=$([ $modus = true ] && echo dunkel || echo hell)
+            osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $modus" || true
+            sleep 3
+            i=10
+            for ext in com.apple.Network-Settings.extension com.apple.wifi-settings-extension com.apple.NetworkExtensionSettingsUI.NESettingsUIExtension com.apple.Print-Scanner-Settings.extension; do
+              killall "System Settings" 2>/dev/null || true; sleep 2
+              open "x-apple.systempreferences:$ext"; sleep 8
+              osascript -e 'tell application "System Events" to tell process "System Settings" to set position of window 1 to {300, 120}' || true
+              sleep 2
+              screencapture -x $HOME/aus/$i-$ext.$name.png
+              baum $HOME/aus/$i-$ext-baum.$name.txt
+              i=$((i+10))
+            done
+            # Netzwerk: Ethernet-Zeile -> Details-Blatt
+            killall "System Settings" 2>/dev/null || true; sleep 2
+            open "x-apple.systempreferences:com.apple.Network-Settings.extension"; sleep 8
+            osascript -e 'tell application "System Events" to tell process "System Settings" to set position of window 1 to {300, 120}' || true
+            klick "Ethernet" $HOME/aus/50-ethernet-klick.$name.txt; sleep 4
+            screencapture -x $HOME/aus/51-ethernet.$name.png; baum $HOME/aus/51-ethernet-baum.$name.txt
+            klick "Details" $HOME/aus/52-details-klick.$name.txt; sleep 4
+            screencapture -x $HOME/aus/53-details.$name.png
+            osascript -e 'tell application "System Events" to tell process "System Settings" to get entire contents of sheet 1 of window 1' > $HOME/aus/53-details-baum.$name.txt 2>&1 || true
+            for t in "TCP/IP" "DNS"; do
+              osascript -e "tell application \"System Events\" to tell process \"System Settings\" to click (first row of outline 1 of scroll area 1 of group 1 of splitter group 1 of group 1 of sheet 1 of window 1 whose value of static text 1 of UI element 1 contains \"$t\")" > $HOME/aus/54-$t-klick.$name.txt 2>&1 || true
+              sleep 2; screencapture -x "$HOME/aus/55-details-${t//\//}.$name.png"
+            done
+            osascript -e 'tell application "System Events" to key code 53' || true; sleep 2
+            # Drucker: Hinzufuegen-Dialog
+            killall "System Settings" 2>/dev/null || true; sleep 2
+            open "x-apple.systempreferences:com.apple.Print-Scanner-Settings.extension"; sleep 8
+            osascript -e 'tell application "System Events" to tell process "System Settings" to set position of window 1 to {300, 120}' || true
+            klick "hinzufügen" $HOME/aus/60-hinzu-klick.$name.txt; sleep 6
+            screencapture -x $HOME/aus/61-hinzu.$name.png
+            osascript -e 'tell application "System Events" to get name of every window of every process whose visible is true' > $HOME/aus/62-fenster.$name.txt 2>&1 || true
+            osascript -e 'tell application "System Events" to tell process "AddPrinter" to get entire contents of window 1' > $HOME/aus/63-hinzu-baum.$name.txt 2>&1 || true
+            killall AddPrinter 2>/dev/null || true
+            osascript -e 'tell application "System Events" to key code 53' || true; sleep 2
+          done
+          ls -la $HOME/aus
+      - name: Hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: netzwerk-drucker
+          retention-days: 1
+          path: ~/aus

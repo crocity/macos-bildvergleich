@@ -76,41 +76,32 @@ jobs:
           leiste() { osa -e 'tell application "System Events" to key code 23 using {command down, shift down}'; sleep 3; }
           ganz() { osa -e 'tell application "System Events" to key code 20 using {command down, shift down}'; sleep 6; }
           wo() { { echo "--- $1"; defaults read com.apple.screencapture 2>&1; echo "Schreibtisch:"; ls -la $HOME/Desktop; echo "Dokumente:"; ls -la $HOME/Documents; echo "Bilder:"; ls -la $HOME/Pictures; } >> $HOME/aus/defaults.txt; }
-          # 1. Leiste + Optionen-Menue im Urzustand
-          leiste; foto leiste; baum leiste
-          echo "Optionen: $(ax druecke Optionen)" >> $P; sleep 2; foto optionen; baum optionen
-          # 2. Dokumente waehlen -> defaults
-          echo "$(ax eintrag Dokumente)" >> $P; sleep 2; wo nach-Dokumente; esc; esc
-          leiste; ax druecke Optionen >> $P; sleep 2; foto optionen-dokumente; baum optionen-dokumente
-          # 3. Anderer Ort ... -> Dialog
-          echo "$(ax eintrag "Anderer Ort")" >> $P; sleep 3; foto anderer-ort; baum anderer-ort; esc; sleep 1; esc; esc
-          # 4. eigener Ordner, der dann geloescht wird -> Menue und Wirkung
-          mkdir -p $HOME/Pictures/Bildschirmfotos
-          defaults write com.apple.screencapture location -string "$HOME/Pictures/Bildschirmfotos"; killall SystemUIServer screencaptureui 2>/dev/null; sleep 4
+          setzen() { defaults write com.apple.screencapture location -string "$1"; defaults write com.apple.screencapture location-screenshot -string "$1"; defaults write com.apple.screencapture location-last -string "$1"; killall SystemUIServer screencaptureui 2>/dev/null; sleep 4; }
+          # 1. Anderer Speicherort … -> Ordnerauswahl
+          leiste; ax druecke Optionen >> $P; sleep 2; echo "$(ax eintrag "Anderer Speicherort")" >> $P; sleep 4; foto anderer-ort; baum anderer-ort; esc; sleep 1; esc; esc
+          # 2. eigener Ordner (wie nach der Auswahl) -> Menue + Foto
+          mkdir -p $HOME/Pictures/Bildschirmfotos; setzen "$HOME/Pictures/Bildschirmfotos"
           leiste; ax druecke Optionen >> $P; sleep 2; foto optionen-eigener-ordner; baum optionen-eigener-ordner; esc; esc
-          ganz; wo nach-foto-eigener-ordner; foto nach-foto-eigener-ordner
+          ganz; wo nach-foto-eigener-ordner
+          # 3. Ordner weg -> Menue + Foto + was erscheint
           rm -rf $HOME/Pictures/Bildschirmfotos; sleep 1
           leiste; ax druecke Optionen >> $P; sleep 2; foto optionen-ordner-fehlt; baum optionen-ordner-fehlt; esc; esc
-          ganz; foto nach-foto-ordner-fehlt; wo nach-foto-ordner-fehlt
-          sleep 4; foto nach-foto-ordner-fehlt-spaeter
-          # 5. Ort per defaults auf nicht vorhandenen Ordner (frisch gelesen)
-          defaults write com.apple.screencapture location -string "$HOME/gibt-es-nicht"; killall SystemUIServer screencaptureui 2>/dev/null; sleep 4
-          leiste; ax druecke Optionen >> $P; sleep 2; foto optionen-gibt-es-nicht; baum optionen-gibt-es-nicht; esc; esc
-          ganz; foto nach-foto-gibt-es-nicht; wo nach-foto-gibt-es-nicht
-          # 6. Zwischenablage / Vorschau als Ziel
-          defaults delete com.apple.screencapture location 2>/dev/null; killall SystemUIServer screencaptureui 2>/dev/null; sleep 4
-          leiste; ax druecke Optionen >> $P; sleep 2; ax eintrag Zwischenablage >> $P; sleep 2; wo nach-Zwischenablage; esc; esc
-          leiste; ax druecke Optionen >> $P; sleep 2; foto optionen-zwischenablage; esc; esc
-          osa -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'; sleep 3
-          leiste; ax druecke Optionen >> $P; sleep 2; foto optionen-dunkel; esc; esc
-          osa -e 'tell application "System Events" to tell appearance preferences to set dark mode to false'
+          osa -e 'tell application "System Events" to key code 20 using {command down, shift down}'; sleep 1.5; foto sofort-nach-foto-ordner-fehlt; sleep 2; foto nach-foto-ordner-fehlt; sleep 5; foto spaeter-ordner-fehlt; wo nach-foto-ordner-fehlt
+          log show --last 2m --predicate 'process == "screencaptureui" OR process == "screencapture"' --style compact 2>/dev/null | grep -viE "analytics|Metal" | tail -40 > $HOME/aus/log-ordner-fehlt.txt
+          # 4. Ordner kommt wieder -> landet es dort?
+          mkdir -p $HOME/Pictures/Bildschirmfotos; ganz; wo nach-foto-ordner-wieder
+          # 5. danach: Menue nach Wechsel auf Schreibtisch (bleibt der eigene Ordner gelistet?)
+          leiste; ax druecke Optionen >> $P; sleep 2; ax eintrag Schreibtisch >> $P; sleep 2; wo nach-Schreibtisch; esc; esc
+          leiste; ax druecke Optionen >> $P; sleep 2; foto optionen-nach-schreibtisch; baum optionen-nach-schreibtisch; esc; esc
+          # 6. Vorschau als Ziel
+          leiste; ax druecke Optionen >> $P; sleep 2; ax eintrag Vorschau >> $P; sleep 2; esc; esc; ganz; sleep 3; foto nach-foto-vorschau; wo nach-Vorschau
           find / -path /System/Volumes -prune -o -name "Bildschirmfoto*" -newer $HOME/aus/sw_vers.txt -print 2>/dev/null | head -20 >> $HOME/aus/defaults.txt
           ls $HOME/aus | wc -l
       - name: Text ins Protokoll (falls das Hochladen scheitert)
         if: always()
         run: |
           cd $HOME/aus; cat protokoll.txt defaults.txt
-          for f in *optionen*.ax.txt *anderer-ort*.ax.txt; do echo "=== $f"; grep -E "AXMenu|AXButton|AXMenuButton|AXSheet|AXWindow|AXStaticText" $f | head -80; done
+          for f in *.ax.txt; do echo "=== $f"; grep -E "AXMenuItem|AXSheet|AXWindow|AXStaticText" $f | head -40; done; cat log-ordner-fehlt.txt
           for f in strings/*.json; do python3 -c 'import json,sys
           d=json.load(open(sys.argv[1]))
           for k,v in (d.items() if isinstance(d,dict) else []):

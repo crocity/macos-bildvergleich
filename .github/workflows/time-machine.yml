@@ -1,0 +1,87 @@
+# Time-Machine-Einstellungen und -Menue (Cloud-OS #Time Machine, 15.12.2026). Nur fotografieren und Texte lesen.
+name: Time Machine
+on:
+  workflow_dispatch:
+jobs:
+  bilder:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - name: Einrichten (Deutsch, 1920x1080)
+        run: |
+          brew install displayplacer >/dev/null 2>&1 || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          defaults write -g AppleLocale de_DE
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || true
+          T="/Library/Application Support/com.apple.TCC/TCC.db"
+          for c in /usr/bin/osascript /bin/bash /bin/zsh; do
+            sudo sqlite3 "$T" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) VALUES('kTCCServiceAccessibility','$c',1,2,4,1,'UNUSED',0,$(date +%s));" || true
+          done
+          mkdir -p $HOME/aus; sw_vers > $HOME/aus/sw_vers.txt
+          killall -u "$USER" cfprefsd 2>/dev/null || true; sleep 2
+      - name: Texte (Erweiterungen, Menue, tmutil)
+        run: |
+          A=$HOME/aus/texte; mkdir -p $A
+          ls /System/Library/ExtensionKit/Extensions | grep -i -E "time|backup" > $A/erweiterungen.txt || true
+          for d in /System/Library/ExtensionKit/Extensions/*Time*Machine*.appex /System/Library/PrivateFrameworks/*TimeMachine*.framework /System/Library/PrivateFrameworks/Backup*.framework /System/Library/CoreServices/Menu\ Extras/TimeMachine.menu /System/Library/CoreServices/ControlCenter.app; do
+            [ -e "$d" ] || continue; n=$(basename "$d")
+            find "$d" \( -name '*.loctable' -o -path '*de.lproj/*.strings' -o -path '*de.lproj/*.stringsdict' -o -path '*Base.lproj/*.strings' \) 2>/dev/null | while read -r f; do
+              case "$f" in *ControlCenter*) grep -q -i time <(plutil -p "$f" 2>/dev/null) || continue ;; esac
+              out="$A/$n.$(basename "$f").txt"
+              if [[ "$f" == *.loctable ]]; then plutil -convert json -o - "$f" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); de=d.get("de") or {}; en=d.get("en") or {}; [print(repr(k),"=>",repr(de.get(k)),"|",repr(en.get(k))) for k in sorted(set(de)|set(en))]' > "$out" || true
+              else plutil -p "$f" > "$out" 2>/dev/null || true; fi
+            done
+          done
+          tmutil help > $A/tmutil-help.txt 2>&1 || true
+          defaults read /Library/Preferences/com.apple.TimeMachine > $A/defaults-tm.txt 2>&1 || true
+          ls -la $A | head -80
+      - name: Fotografieren (hell und dunkel)
+        run: |
+          baum() { osascript -e 'tell application "System Events" to tell process "System Settings" to get entire contents of window 1' > "$1" 2>&1 || true; }
+          for modus in false true; do
+            name=$([ $modus = true ] && echo dunkel || echo hell)
+            osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $modus" || true
+            sleep 3; killall "System Settings" 2>/dev/null || true; sleep 2
+            open "x-apple.systempreferences:com.apple.Time-Machine-Settings.extension"; sleep 8
+            osascript -e 'tell application "System Events" to tell process "System Settings" to set position of window 1 to {300, 120}' || true
+            sleep 2
+            W=$(osascript -e 'tell application "System Events" to tell process "System Settings" to get value of attribute "AXWindowNumber" of window 1' 2>/dev/null || echo 0)
+            screencapture -x $HOME/aus/20-tm.$name.png
+            screencapture -x -o -l $W $HOME/aus/21-tm-fenster.$name.png 2>/dev/null || true
+            osascript -e 'tell application "System Events" to tell process "System Settings" to get {position, size} of window 1' > $HOME/aus/21-lage.$name.txt 2>&1 || true
+            baum $HOME/aus/22-baum.$name.txt
+            # Optionen-Blatt (Knopf "Optionen …"), danach Esc
+            osascript <<'OS' > $HOME/aus/23-optionen-klick.$name.txt 2>&1 || true
+          tell application "System Events" to tell process "System Settings"
+            set k to (every button of entire contents of window 1 whose name contains "Optionen")
+            if (count of k) > 0 then click item 1 of k
+          end tell
+          OS
+            sleep 3
+            screencapture -x $HOME/aus/24-optionen.$name.png
+            osascript -e 'tell application "System Events" to tell process "System Settings" to get entire contents of sheet 1 of window 1' > $HOME/aus/25-optionen-baum.$name.txt 2>&1 || true
+            osascript -e 'tell application "System Events" to key code 53' || true; sleep 2
+            # Sicherungsvolume hinzufuegen (Blatt), danach Esc
+            osascript <<'OS' > $HOME/aus/26-hinzu-klick.$name.txt 2>&1 || true
+          tell application "System Events" to tell process "System Settings"
+            set k to (every button of entire contents of window 1 whose name contains "hinzufügen")
+            if (count of k) > 0 then click item 1 of k
+          end tell
+          OS
+            sleep 4
+            screencapture -x $HOME/aus/27-hinzu.$name.png
+            osascript -e 'tell application "System Events" to tell process "System Settings" to get entire contents of sheet 1 of window 1' > $HOME/aus/28-hinzu-baum.$name.txt 2>&1 || true
+            osascript -e 'tell application "System Events" to key code 53' || true; sleep 2
+          done
+          # Menueleisten-Seite: Zeile Time Machine
+          open "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension"; sleep 6
+          screencapture -x $HOME/aus/30-menueleiste.png
+          osascript -e 'tell application "System Events" to tell process "System Settings" to get entire contents of window 1' > $HOME/aus/31-menueleiste-baum.txt 2>&1 || true
+          ls -la $HOME/aus
+      - name: Hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: time-machine
+          path: ~/aus

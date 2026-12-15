@@ -1,0 +1,66 @@
+# Holt die ORIGINAL-Ordnersymbole von macOS 27 (Standardordner + Sonderordner mit Glyphe), hell UND dunkel,
+# je 128 und 512 px -- fuer Cloud-OS (Daniel 11.12.2026: Apple-Originale nur Laptop/Gitea). Nur lesen, keine Geheimnisse.
+# Das Artefakt lebt nur 1 Tag und wird nach dem Abholen geloescht; Apple-Dateien kommen NIE in dieses Repo.
+name: Ordnersymbole
+on:
+  workflow_dispatch:
+jobs:
+  ordner:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - name: Symbole ausziehen
+        run: |
+          mkdir -p $HOME/aus $HOME/leer-ordner
+          ls -la /System/Library/CoreServices/CoreTypes.bundle/Contents/Resources > $HOME/aus/coretypes-liste.txt
+          cat > $HOME/holen.swift <<'SWIFT'
+          import AppKit
+          let aus = NSString(string: "~/aus").expandingTildeInPath
+          let h = NSHomeDirectory()
+          let ct = "/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/"
+          // Weg 1: NSWorkspace auf echte Ordner (zeigt, was der Finder zeigt)
+          var quellen: [(String, NSImage)] = [
+            ("ordner", NSWorkspace.shared.icon(forFile: h + "/leer-ordner")),
+            ("schreibtisch", NSWorkspace.shared.icon(forFile: h + "/Desktop")),
+            ("dokumente", NSWorkspace.shared.icon(forFile: h + "/Documents")),
+            ("downloads", NSWorkspace.shared.icon(forFile: h + "/Downloads")),
+            ("bilder", NSWorkspace.shared.icon(forFile: h + "/Pictures")),
+            ("musik", NSWorkspace.shared.icon(forFile: h + "/Music")),
+            ("filme", NSWorkspace.shared.icon(forFile: h + "/Movies")),
+            ("oeffentlich", NSWorkspace.shared.icon(forFile: h + "/Public")),
+            ("programme", NSWorkspace.shared.icon(forFile: "/Applications")),
+            ("benutzer", NSWorkspace.shared.icon(forFile: "/Users")),
+            ("home", NSWorkspace.shared.icon(forFile: h)),
+          ]
+          if let i = NSImage(named: NSImage.folderName) { quellen.append(("nsimage-folder", i)) }
+          // Weg 2: die icns-Dateien aus CoreTypes zum Abgleich
+          for n in ["GenericFolderIcon", "DesktopFolderIcon", "DocumentsFolderIcon", "DownloadsFolder", "PicturesFolderIcon",
+                    "MusicFolderIcon", "MovieFolderIcon", "ApplicationsFolderIcon", "HomeFolderIcon", "UsersFolderIcon", "PublicFolderIcon"] {
+            if let i = NSImage(contentsOfFile: ct + n + ".icns") { quellen.append(("icns-" + n, i)) }
+          }
+          for (name, icon) in quellen {
+            for (art, an) in [("hell", NSAppearance.Name.aqua), ("dunkel", NSAppearance.Name.darkAqua)] {
+              NSAppearance(named: an)!.performAsCurrentDrawingAppearance {
+                for px in [128, 512] {
+                  let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8,
+                    samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+                  NSGraphicsContext.saveGraphicsState()
+                  NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+                  icon.draw(in: NSRect(x: 0, y: 0, width: px, height: px))
+                  NSGraphicsContext.restoreGraphicsState()
+                  try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(aus)/\(name)-\(art)@\(px).png"))
+                }
+              }
+            }
+          }
+          print("Quellen:", quellen.count)
+          SWIFT
+          swift $HOME/holen.swift
+          sw_vers | tee $HOME/aus/sw_vers.txt
+          ls $HOME/aus | wc -l
+      - name: Hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: ordnersymbole
+          path: ~/aus
+          retention-days: 1

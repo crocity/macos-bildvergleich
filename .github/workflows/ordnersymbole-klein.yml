@@ -13,6 +13,7 @@ jobs:
         run: |
           mkdir -p $HOME/aus $HOME/leer-ordner
           ln -s $HOME/leer-ordner $HOME/ordner-symlink
+          mkdir -p $HOME/durchsichtig && ln -s $HOME/durchsichtig $HOME/durchsichtig-symlink
           cat > $HOME/holen.swift <<'SWIFT'
           import AppKit
           let aus = NSString(string: "~/aus").expandingTildeInPath
@@ -24,6 +25,10 @@ jobs:
             try? URL.writeBookmarkData(b, to: URL(fileURLWithPath: h + "/ordner-alias"))
           }
           let ws = NSWorkspace.shared
+          // Ordner mit durchsichtigem eigenem Symbol: der Link darauf zeigt nur die Alias-Plakette, wie der Finder sie aufsetzt
+          let leer = NSImage(size: NSSize(width: 512, height: 512)); leer.lockFocus(); NSColor.clear.set()
+          NSRect(x: 0, y: 0, width: 512, height: 512).fill(using: .copy); leer.unlockFocus()
+          print("setIcon:", ws.setIcon(leer, forFile: h + "/durchsichtig", options: []))
           var quellen: [(String, NSImage)] = [
             ("ordner", ws.icon(forFile: h + "/leer-ordner")),
             ("schreibtisch", ws.icon(forFile: h + "/Desktop")),
@@ -37,6 +42,8 @@ jobs:
             ("home", ws.icon(forFile: h)),
             ("ordner-symlink", ws.icon(forFile: h + "/ordner-symlink")),
             ("ordner-alias", ws.icon(forFile: h + "/ordner-alias")),
+            ("durchsichtig", ws.icon(forFile: h + "/durchsichtig")),
+            ("durchsichtig-symlink", ws.icon(forFile: h + "/durchsichtig-symlink")),
           ]
           if let i = NSImage(contentsOfFile: ct + "AliasBadgeIcon.icns") { quellen.append(("alias-plakette", i)) }
           var log = ""

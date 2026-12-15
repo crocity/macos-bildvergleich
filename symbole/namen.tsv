@@ -107,3 +107,10 @@ form-rechteck	square
 form-oval	circle
 form-linie	line.diagonal
 form-pfeil	arrow.up.right
+kontakt-nachricht	message.fill
+kontakt-anrufen	phone.fill
+kontakt-video	video.fill
+kontakt-mail	envelope.fill
+personen	person.2
+person-kreis	person.crop.circle
+person-kreis-voll	person.crop.circle.fill

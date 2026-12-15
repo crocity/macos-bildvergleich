@@ -106,6 +106,16 @@ jobs:
           osa -e 'tell application "System Events" to tell appearance preferences to set dark mode to false'
           find / -path /System/Volumes -prune -o -name "Bildschirmfoto*" -newer $HOME/aus/sw_vers.txt -print 2>/dev/null | head -20 >> $HOME/aus/defaults.txt
           ls $HOME/aus | wc -l
+      - name: Text ins Protokoll (falls das Hochladen scheitert)
+        if: always()
+        run: |
+          cd $HOME/aus; cat protokoll.txt defaults.txt
+          for f in *optionen*.ax.txt *anderer-ort*.ax.txt; do echo "=== $f"; grep -E "AXMenu|AXButton|AXMenuButton|AXSheet|AXWindow|AXStaticText" $f | head -80; done
+          for f in strings/*.json; do python3 -c 'import json,sys
+          d=json.load(open(sys.argv[1]))
+          for k,v in (d.items() if isinstance(d,dict) else []):
+            t=json.dumps(v,ensure_ascii=False)
+            if any(w in (k+t).lower() for w in ["save","sichern","ort","location","desktop","schreibtisch","folder","ordner","option","clipboard","zwischenablage","vorschau","preview","exist","verfüg","unavailable"]): print(sys.argv[1].split("/")[-1], k, "=", t[:200])' $f; done 2>/dev/null | head -400
       - uses: actions/upload-artifact@v4
         if: always()
         with:

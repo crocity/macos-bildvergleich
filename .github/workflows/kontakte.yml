@@ -27,7 +27,7 @@ jobs:
           sips -Z 240 -s format jpeg "$H" --out $HOME/test/bild.jpg >/dev/null || true
           B=$(base64 -i $HOME/test/bild.jpg | tr -d '\n')
           V=$HOME/test/Testkontakte.vcf; : > $V
-          karte() { printf 'BEGIN:VCARD\r\nVERSION:3.0\r\nN:%s;%s;;;\r\nFN:%s %s\r\n%sEND:VCARD\r\n' "$2" "$1" "$1" "$2" "$(printf %b "$3")" >> $V; }
+          karte() { printf 'BEGIN:VCARD\r\nVERSION:3.0\r\nN:%s;%s;;;\r\nFN:%s %s\r\n%bEND:VCARD\r\n' "$2" "$1" "$1" "$2" "$3" >> $V; }
           karte Anna Berger "ORG:Muster GmbH\r\nTITLE:Projektleiterin\r\nTEL;type=CELL;type=VOICE;type=pref:+49 151 23456789\r\nTEL;type=WORK;type=VOICE:+49 721 123456\r\nEMAIL;type=INTERNET;type=HOME;type=pref:anna.berger@example.com\r\nEMAIL;type=INTERNET;type=WORK:a.berger@example.org\r\nADR;type=HOME;type=pref:;;Musterstrasse 12;Karlsruhe;;76131;Deutschland\r\nBDAY:1985-03-14\r\nNOTE:Testnotiz fuer den Bildvergleich.\r\nPHOTO;ENCODING=b;TYPE=JPEG:$B\r\n"
           for n in "Bernd Adler" "Clara Albrecht" "David Bauer" "Eva Brandt" "Felix Fischer" "Greta Franke" "Hanna Hoffmann" "Ivo Ivanovic" "Jana Jung" "Karl Klein" "Lena Lang" "Max Mueller" "Nora Neumann" "Otto Ostermann" "Paula Peters" "Rita Richter" "Sven Schmidt" "Tina Schulz" "Uwe Wagner" "Vera Weber" "Zoe Zimmermann"; do
             set -- $n; karte "$1" "$2" "TEL;type=CELL:+49 170 000$RANDOM\r\nEMAIL;type=INTERNET;type=HOME:$1@example.com\r\n"; done

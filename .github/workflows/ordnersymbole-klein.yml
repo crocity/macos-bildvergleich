@@ -1,4 +1,4 @@
-# Holt Apples KLEINE Darstellungen der macOS-27-Ordnersymbole (16/32/64 pt, je @1x und @2x) plus Alias-Plakette,
+# Holt Apples KLEINE Darstellungen der macOS-27-Ordnersymbole (16/32/64/128 pt, je @1x und @2x) plus Alias-Plakette,
 # fuer Liste und Spalten im Cloud-OS-Finder (Gitea crocity/cloud-os-shell #71). Nur lesen, keine Geheimnisse.
 # Das Artefakt lebt nur 1 Tag und wird nach dem Abholen geloescht; Apple-Dateien kommen NIE in dieses Repo.
 name: Ordnersymbole klein
@@ -51,7 +51,7 @@ jobs:
             log += "\(name): " + icon.representations.map { "\(Int($0.size.width))pt/\($0.pixelsWide)px" }.joined(separator: " ") + "\n"
             for (art, an) in [("hell", NSAppearance.Name.aqua), ("dunkel", NSAppearance.Name.darkAqua)] {
               NSAppearance(named: an)!.performAsCurrentDrawingAppearance {
-                for pt in [16, 32, 64] {
+                for pt in [16, 32, 64, 128] {
                   for s in [1, 2] {
                     let px = pt * s
                     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8,

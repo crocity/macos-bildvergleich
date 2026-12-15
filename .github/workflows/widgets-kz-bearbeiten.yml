@@ -1,0 +1,163 @@
+# Schreibtisch-Widgets (Widgets bearbeiten, Galerie, Ziehen/Einrasten, Symbole weichen aus) und
+# Kontrollzentrum "Steuerelemente bearbeiten" in macOS 27 -- fuer Cloud-OS (crocity/cloud-os-shell, 15.12.2026).
+# Nur lesen/fotografieren, keine Geheimnisse. Ziele per Bedienbaum (AX) statt geratener Pixel.
+name: Widgets-KZ-bearbeiten
+on:
+  workflow_dispatch:
+jobs:
+  messen:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash {0}
+    steps:
+      - name: Einrichten (Deutsch, 1920x1080, dunkel, Schreibtisch mit 30 Dateien)
+        run: |
+          brew install displayplacer cliclick >/dev/null 2>&1 || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || true
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
+          mkdir -p $HOME/aus $HOME/Desktop
+          for i in $(seq -w 1 30); do echo $i > "$HOME/Desktop/Datei $i.txt"; done
+          killall Finder Dock SystemUIServer ControlCenter NotificationCenter 2>/dev/null; sleep 8
+          cat > $HOME/ax.js <<'EOF'
+          // AX-Baum eines Prozesses: Rolle | Name | Beschreibung | x,y bxh  (Tiefe begrenzt)
+          function run(argv) {
+            var se = Application('System Events'); var p = se.processes.byName(argv[0]); var aus = [];
+            function geh(e, t) {
+              if (t > 9) return;
+              var z = '';
+              try { z += e.role(); } catch (x) {}
+              try { z += ' | ' + e.name(); } catch (x) { z += ' | ?'; }
+              try { z += ' | ' + e.description(); } catch (x) { z += ' | ?'; }
+              try { var po = e.position(), gr = e.size(); z += ' | ' + po[0] + ',' + po[1] + ' ' + gr[0] + 'x' + gr[1]; } catch (x) {}
+              aus.push('  '.repeat(t) + z);
+              var k = []; try { k = e.uiElements(); } catch (x) {}
+              for (var i = 0; i < k.length && i < 80; i++) geh(k[i], t + 1);
+            }
+            var w = []; try { w = p.windows(); } catch (x) {}
+            for (var i = 0; i < w.length; i++) geh(w[i], 0);
+            return aus.join('\n');
+          }
+          EOF
+          cat > $HOME/finde.js <<'EOF'
+          // Mitte des ersten Elements, dessen Name/Beschreibung den Text enthaelt -> "x,y"
+          function run(argv) {
+            var se = Application('System Events'); var p = se.processes.byName(argv[0]); var s = argv[1];
+            function geh(e, t) {
+              if (t > 9) return null;
+              var n = '', d = '';
+              try { n = e.name() || ''; } catch (x) {} try { d = e.description() || ''; } catch (x) {}
+              if ((n + ' ' + d).indexOf(s) >= 0) { try { var po = e.position(), gr = e.size(); return Math.round(po[0] + gr[0] / 2) + ',' + Math.round(po[1] + gr[1] / 2); } catch (x) {} }
+              var k = []; try { k = e.uiElements(); } catch (x) {}
+              for (var i = 0; i < k.length && i < 80; i++) { var r = geh(k[i], t + 1); if (r) return r; }
+              return null;
+            }
+            var w = []; try { w = p.windows(); } catch (x) {}
+            for (var i = 0; i < w.length; i++) { var r = geh(w[i], 0); if (r) return r; }
+            return '';
+          }
+          EOF
+          cat > $HOME/f.sh <<'EOF'
+          osa() { perl -e 'alarm shift; exec @ARGV' 60 osascript "$@"; }
+          foto() { screencapture -x $HOME/aus/$1.png; echo "foto $1"; }
+          ax() { osa -l JavaScript $HOME/ax.js "$1" > $HOME/aus/$2.ax.txt 2>&1; echo "ax $1 -> $2 ($(wc -l < $HOME/aus/$2.ax.txt) Zeilen)"; }
+          fenster() { osa -e "tell application \"System Events\" to tell process \"$1\" to get {name, position, size} of every window" > $HOME/aus/$2.fenster.txt 2>&1; cat $HOME/aus/$2.fenster.txt; }
+          klick_text() { P=$(osa -l JavaScript $HOME/finde.js "$1" "$2"); echo "finde $1 '$2' -> $P"; [ -n "$P" ] && cliclick c:$P; [ -n "$P" ]; }
+          EOF
+      - name: Grundzustand + Kontextmenue des Schreibtischs
+        run: |
+          . $HOME/f.sh
+          osa -e 'tell application "Finder" to activate'; sleep 1
+          foto 01-grund
+          defaults read com.apple.WindowManager > $HOME/aus/defaults-windowmanager.txt 2>&1
+          defaults read com.apple.finder DesktopViewSettings > $HOME/aus/defaults-finder-desktop.txt 2>&1
+          cliclick rc:700,500; sleep 1.5
+          foto 02-kontextmenue
+          ax Finder 02-kontextmenue-finder
+          osa -e 'tell application "System Events" to tell process "Finder" to get name of every menu item of menu 1' > $HOME/aus/02-menuepunkte.txt 2>&1; cat $HOME/aus/02-menuepunkte.txt
+      - name: Widgets bearbeiten -> Galerie
+        run: |
+          . $HOME/f.sh
+          P=$(osa -e 'tell application "System Events" to tell process "Finder" to get {position, size} of (first menu item of menu 1 whose name starts with "Widgets")' | tr -d ' ')
+          echo "menue widgets $P"; IFS=, read X Y B H <<< "$P"
+          if [ -n "$X" ]; then cliclick c:$((X + B / 2)),$((Y + H / 2)); else osa -e 'tell application "System Events" to key code 53'; fi
+          sleep 3
+          foto 03-galerie
+          ax NotificationCenter 03-galerie-nc
+          fenster NotificationCenter 03-galerie
+      - name: Widget aus der Galerie hinzufuegen (Klick auf Kalender bzw. erstes Widget)
+        run: |
+          . $HOME/f.sh
+          klick_text NotificationCenter "Kalender" || klick_text NotificationCenter "Uhr" || true
+          sleep 2; foto 04-galerie-kalender
+          ax NotificationCenter 04-galerie-kalender-nc
+          # ein Vorschau-Widget anklicken = am Mac hinzufuegen
+          klick_text NotificationCenter "Hinzufügen" || true
+          sleep 3; foto 05-nach-hinzufuegen
+          fenster NotificationCenter 05
+          osa -e 'tell application "System Events" to key code 53'; sleep 1
+          cliclick c:900,600; sleep 2
+          foto 06-schreibtisch-mit-widget
+          fenster NotificationCenter 06
+          ax NotificationCenter 06-schreibtisch-nc
+          ax Finder 06-schreibtisch-finder
+      - name: Widget ziehen (Video) -- auf die Symbolspalte rechts oben
+        run: |
+          . $HOME/f.sh
+          # Lage des ersten Widget-Fensters lesen
+          P=$(osa -e 'tell application "System Events" to tell process "NotificationCenter" to get {position, size} of window 1' | tr -d ' ')
+          echo "widget $P"; IFS=, read X Y B H <<< "$P"
+          if [ -n "$X" ]; then
+            SX=$((X + B / 2)); SY=$((Y + H / 2))
+            screencapture -x -V 9 $HOME/aus/07-ziehen.mov &
+            sleep 1
+            cliclick dd:$SX,$SY; for i in $(seq 1 20); do cliclick m:$((SX + (1700 - SX) * i / 20)),$((SY + (160 - SY) * i / 20)); sleep 0.1; done
+            sleep 0.8; foto 07-ziehen-gehalten
+            cliclick du:1700,160; sleep 2
+            foto 08-nach-ziehen-rechts-oben
+            fenster NotificationCenter 08
+            ax Finder 08-finder
+            # zweiter Zug in die Mitte, knapp neben ein Raster
+            P=$(osa -e 'tell application "System Events" to tell process "NotificationCenter" to get {position, size} of window 1' | tr -d ' ')
+            IFS=, read X Y B H <<< "$P"; SX=$((X + B / 2)); SY=$((Y + H / 2))
+            cliclick dd:$SX,$SY; for i in $(seq 1 15); do cliclick m:$((SX + (803 - SX) * i / 15)),$((SY + (457 - SY) * i / 15)); sleep 0.1; done
+            sleep 0.5; foto 09-mitte-gehalten
+            cliclick du:803,457; sleep 2
+            foto 10-mitte-losgelassen
+            fenster NotificationCenter 10
+            wait
+          fi
+      - name: Widget-Kontextmenue (Groesse, Entfernen)
+        run: |
+          . $HOME/f.sh
+          P=$(osa -e 'tell application "System Events" to tell process "NotificationCenter" to get {position, size} of window 1' | tr -d ' ')
+          IFS=, read X Y B H <<< "$P"
+          if [ -n "$X" ]; then cliclick rc:$((X + B / 2)),$((Y + H / 2)); sleep 1.5; foto 11-widget-kontextmenue; ax NotificationCenter 11-widget-kontextmenue
+            osa -e 'tell application "System Events" to tell process "NotificationCenter" to get name of every menu item of menu 1' > $HOME/aus/11-menuepunkte.txt 2>&1; cat $HOME/aus/11-menuepunkte.txt
+            osa -e 'tell application "System Events" to key code 53'; fi
+          defaults read com.apple.WindowManager > $HOME/aus/defaults-windowmanager-nachher.txt 2>&1
+          ls ~/Library/Containers/com.apple.notificationcenterui/Data/Library/Preferences/ > $HOME/aus/nc-prefs.txt 2>&1 || true
+      - name: Kontrollzentrum -> Steuerelemente bearbeiten
+        run: |
+          . $HOME/f.sh
+          cliclick c:1735,11; sleep 2
+          foto 20-kz
+          ax ControlCenter 20-kz
+          klick_text ControlCenter "bearbeiten" || true
+          sleep 3
+          foto 21-kz-bearbeiten
+          ax ControlCenter 21-kz-bearbeiten
+          fenster ControlCenter 21
+          ax NotificationCenter 21-kz-bearbeiten-nc
+      - name: Dateiliste
+        if: always()
+        run: ls -la $HOME/aus
+      - name: Hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: widgets-kz-bearbeiten
+          path: ~/aus

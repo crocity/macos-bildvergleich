@@ -1,0 +1,125 @@
+# Kontakte (Contacts.app) auf macOS 27, Deutsch: Seitenleiste mit Listen, Kontaktliste mit Buchstabenabschnitten,
+# Karte, Bearbeiten, Suche, Menues, dunkel -- Fotos + AX-Baum + deutsche Zeichenketten. Fuer Cloud-OS Kontakte (15.12.2026).
+# Nur ausgedachte Testkontakte (vCard-Import). Artefakt lebt 1 Tag und wird nach dem Abholen geloescht; Apple-Dateien
+# kommen NIE in dieses Repo.
+name: Kontakte
+on:
+  workflow_dispatch:
+jobs:
+  messen:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash {0}
+    steps:
+      - name: Einrichten (Deutsch, 1920x1080, Testkontakte)
+        run: |
+          brew install displayplacer cliclick >/dev/null 2>&1 || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          defaults write -g AppleLocale de_DE
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || true
+          killall Finder Dock SystemUIServer 2>/dev/null; sleep 6
+          mkdir -p $HOME/aus/strings $HOME/test
+          sw_vers > $HOME/aus/sw_vers.txt
+          H=$(find "/System/Library/Desktop Pictures" -name "*.heic" | head -1)
+          sips -Z 240 -s format jpeg "$H" --out $HOME/test/bild.jpg >/dev/null || true
+          B=$(base64 -i $HOME/test/bild.jpg | tr -d '\n')
+          V=$HOME/test/Testkontakte.vcf; : > $V
+          karte() { printf 'BEGIN:VCARD\r\nVERSION:3.0\r\nN:%s;%s;;;\r\nFN:%s %s\r\n%sEND:VCARD\r\n' "$2" "$1" "$1" "$2" "$(printf %b "$3")" >> $V; }
+          karte Anna Berger "ORG:Muster GmbH\r\nTITLE:Projektleiterin\r\nTEL;type=CELL;type=VOICE;type=pref:+49 151 23456789\r\nTEL;type=WORK;type=VOICE:+49 721 123456\r\nEMAIL;type=INTERNET;type=HOME;type=pref:anna.berger@example.com\r\nEMAIL;type=INTERNET;type=WORK:a.berger@example.org\r\nADR;type=HOME;type=pref:;;Musterstrasse 12;Karlsruhe;;76131;Deutschland\r\nBDAY:1985-03-14\r\nNOTE:Testnotiz fuer den Bildvergleich.\r\nPHOTO;ENCODING=b;TYPE=JPEG:$B\r\n"
+          for n in "Bernd Adler" "Clara Albrecht" "David Bauer" "Eva Brandt" "Felix Fischer" "Greta Franke" "Hanna Hoffmann" "Ivo Ivanovic" "Jana Jung" "Karl Klein" "Lena Lang" "Max Mueller" "Nora Neumann" "Otto Ostermann" "Paula Peters" "Rita Richter" "Sven Schmidt" "Tina Schulz" "Uwe Wagner" "Vera Weber" "Zoe Zimmermann"; do
+            set -- $n; karte "$1" "$2" "TEL;type=CELL:+49 170 000$RANDOM\r\nEMAIL;type=INTERNET;type=HOME:$1@example.com\r\n"; done
+          printf 'BEGIN:VCARD\r\nVERSION:3.0\r\nN:;;;;\r\nFN:Beispiel AG\r\nORG:Beispiel AG\r\nX-ABShowAs:COMPANY\r\nTEL;type=WORK:+49 721 999999\r\nEND:VCARD\r\n' >> $V
+          grep -c BEGIN:VCARD $V | tee -a $HOME/aus/sw_vers.txt
+          P=/System/Applications/Contacts.app/Contents/Resources
+          for f in $(find $P -name "*.loctable" 2>/dev/null); do b=$(basename $f .loctable); plutil -extract de json -o $HOME/aus/strings/$b.de.json $f 2>/dev/null; done
+          for f in $(find $P/de.lproj -name "*.strings" 2>/dev/null); do plutil -convert json -o $HOME/aus/strings/de-$(basename $f).json $f 2>/dev/null; done
+          for fw in /System/Library/PrivateFrameworks/AddressBookUI.framework /System/Library/Frameworks/ContactsUI.framework /System/Library/PrivateFrameworks/ContactsUICore.framework; do
+            for f in $(find $fw -name "*.loctable" 2>/dev/null); do b=$(basename $f .loctable); plutil -extract de json -o $HOME/aus/strings/$(basename $fw .framework)-$b.de.json $f 2>/dev/null; done; done
+          ls $P | head -200 > $HOME/aus/strings/resources-liste.txt; ls $HOME/aus/strings | wc -l
+      - name: Messen
+        run: |
+          cat > $HOME/ax.swift <<'SWIFT'
+          import AppKit
+          import ApplicationServices
+          let arg = CommandLine.arguments
+          guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.AddressBook").first else { print("kein Contacts"); exit(1) }
+          let wurzel = AXUIElementCreateApplication(app.processIdentifier)
+          func a(_ e: AXUIElement, _ k: String) -> CFTypeRef? { var v: CFTypeRef?; AXUIElementCopyAttributeValue(e, k as CFString, &v); return v }
+          func s(_ e: AXUIElement, _ k: String) -> String {
+            guard let v = a(e, k) else { return "" }
+            if CFGetTypeID(v) == AXValueGetTypeID() { let av = v as! AXValue; var p = CGPoint.zero; var z = CGSize.zero
+              if AXValueGetValue(av, .cgPoint, &p) { return "\(Int(p.x)),\(Int(p.y))" }
+              if AXValueGetValue(av, .cgSize, &z) { return "\(Int(z.width))x\(Int(z.height))" }; return "?" }
+            if CFGetTypeID(v) == AXUIElementGetTypeID() { return "" }
+            return "\(v)" }
+          func kinder(_ e: AXUIElement) -> [AXUIElement] { (a(e, "AXChildren") as? [AXUIElement]) ?? [] }
+          func dump(_ e: AXUIElement, _ t: Int) {
+            if t > 16 { return }
+            var z = String(repeating: "  ", count: t) + s(e, "AXRole")
+            for k in ["AXSubrole", "AXTitle", "AXDescription", "AXHelp", "AXIdentifier", "AXValue", "AXMenuItemCmdChar", "AXMenuItemCmdModifiers", "AXMenuItemCmdGlyph", "AXEnabled", "AXPosition", "AXSize"] {
+              let v = s(e, k).replacingOccurrences(of: "\n", with: " "); if !v.isEmpty && v.count < 160 { z += " \(k.dropFirst(2))=\(v)" } }
+            print(z); for k in kinder(e) { dump(k, t + 1) } }
+          func finde(_ e: AXUIElement, _ such: String, _ t: Int = 0) -> AXUIElement? {
+            if t > 16 { return nil }
+            let r = s(e, "AXRole")
+            if ["AXButton", "AXMenuButton", "AXRadioButton", "AXCheckBox", "AXPopUpButton", "AXSegment", "AXTextField"].contains(r) {
+              for k in ["AXDescription", "AXTitle", "AXHelp", "AXIdentifier"] where s(e, k).localizedCaseInsensitiveContains(such) { return e } }
+            for k in kinder(e) { if let f = finde(k, such, t + 1) { return f } }
+            return nil }
+          let fenster = (a(wurzel, "AXWindows") as? [AXUIElement]) ?? []
+          switch arg[1] {
+          case "fenster": for f in fenster { dump(f, 0) }
+          case "menue": if let m = a(wurzel, "AXMenuBar") { dump(m as! AXUIElement, 0) }
+          case "rahmen": if let f = fenster.first { print(s(f, "AXPosition") + "," + s(f, "AXSize").replacingOccurrences(of: "x", with: ",")) }
+          case "druecke": if let f = fenster.first, let e = finde(f, arg[2]) { print("gedrueckt:", s(e, "AXDescription"), s(e, "AXHelp"), s(e, "AXPosition"), s(e, "AXSize")); AXUIElementPerformAction(e, kAXPressAction as CFString) } else { print("nicht gefunden:", arg[2]) }
+          case "leiste": if let m = a(wurzel, "AXMenuBar") { let k = kinder(m as! AXUIElement); let i = Int(arg[2])!; if i < k.count { print("menue:", s(k[i], "AXTitle")); AXUIElementPerformAction(k[i], kAXPressAction as CFString) } }
+          default: print("?") }
+          SWIFT
+          swiftc -O -o $HOME/ax $HOME/ax.swift 2>&1 | tail -3
+          osa() { perl -e 'alarm shift; exec @ARGV' 15 osascript "$@"; }
+          ax() { perl -e 'alarm shift; exec @ARGV' 30 $HOME/ax "$@"; }
+          n=0
+          foto() { n=$((n+1)); N=$(printf %02d $n)-$1; screencapture -x $HOME/aus/$N.png
+            R=$(ax rahmen); [ -n "$R" ] && screencapture -x -R$R $HOME/aus/$N.fenster.png; echo "$N rahmen=$R" | tee -a $HOME/aus/protokoll.txt; }
+          baum() { ax fenster > $HOME/aus/$(printf %02d $n)-$1.ax.txt 2>&1; }
+          taste() { osa -e "tell application \"System Events\" to keystroke \"$1\" using {$2}"; sleep 1.5; }
+          tippe() { osa -e "tell application \"System Events\" to keystroke \"$1\""; sleep 1.5; }
+          eingabe() { osa -e 'tell application "System Events" to key code 36'; sleep 1.5; }
+          esc() { osa -e 'tell application "System Events" to key code 53'; sleep 1; }
+          runter() { osa -e 'tell application "System Events" to key code 125'; sleep 1; }
+          vorn() { osa -e 'tell application "Contacts" to activate'; sleep 1; }
+          platz() { osa -e 'tell application "System Events" to tell process "Contacts" to set position of window 1 to {300, 120}' \
+                        -e 'tell application "System Events" to tell process "Contacts" to set size of window 1 to {1100, 760}'; sleep 1.5; }
+          open -a Contacts; sleep 8; vorn; platz; foto leer; baum leer
+          open $HOME/test/Testkontakte.vcf; sleep 5; foto import-dialog; baum import-dialog
+          eingabe; sleep 4; vorn; foto nach-import; baum nach-import
+          ax menue > $HOME/aus/menues.ax.txt 2>&1
+          # Listen anlegen (Ablage > Neue Liste, Umschalt-Befehl-N)
+          vorn; taste n "command down, shift down"; tippe "Familie"; eingabe
+          vorn; taste n "command down, shift down"; tippe "Arbeit"; eingabe
+          vorn; taste s "command down, control down"; sleep 1; foto listen; baum listen
+          # Alle Kontakte, erster Kontakt
+          vorn; R=$(ax druecke "Such"); echo "suche $R" >> $HOME/aus/protokoll.txt; case "$R" in gedrueckt*) ;; *) taste f "command down";; esac; tippe "Berger"; sleep 2; foto suche; baum suche
+          runter; eingabe; sleep 1; foto karte-anna; baum karte-anna
+          esc; esc; vorn; foto liste-alle; baum liste-alle
+          taste l "command down"; sleep 2; foto bearbeiten; baum bearbeiten; esc; sleep 1
+          vorn; R=$(ax druecke "Neu"); echo "neu $R" >> $HOME/aus/protokoll.txt; sleep 2; foto neu-plus; baum neu-plus; esc
+          vorn; taste n "command down"; sleep 2; foto neue-karte; baum neue-karte; esc; esc
+          for i in 1 2 3 4 5 6 7 8; do vorn; R=$(ax leiste $i); echo "$R" >> $HOME/aus/protokoll.txt; sleep 1.2; foto "menue-$i"; esc; done
+          vorn; taste s "command down, control down"; sleep 1; foto ohne-listen; baum ohne-listen
+          taste s "command down, control down"
+          osa -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'; sleep 3; vorn
+          foto dunkel; baum dunkel
+          taste l "command down"; sleep 2; foto dunkel-bearbeiten; esc
+          osa -e 'tell application "System Events" to tell appearance preferences to set dark mode to false'; sleep 3
+          vorn; taste "," "command down"; sleep 2; foto einstellungen; baum einstellungen; esc
+          ls $HOME/aus | wc -l
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kontakte
+          path: ~/aus
+          retention-days: 1

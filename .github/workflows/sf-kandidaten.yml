@@ -1,0 +1,50 @@
+# SF-Symbol-Kandidaten fuer die Vorschau-Werkzeugleiste (Cloud-OS #73, 15.12.2026) als PNG, zum Vergleich mit den
+# Leih-Mac-Fotos von Preview.app. Nur lesen, keine Geheimnisse; Artefakt 1 Tag, nach dem Abholen geloescht.
+name: SF-Kandidaten
+on:
+  workflow_dispatch:
+jobs:
+  export:
+    runs-on: xcode-27
+    timeout-minutes: 10
+    steps:
+      - name: Export
+        run: |
+          mkdir -p $HOME/aus
+          cat > $HOME/k.swift <<'SWIFT'
+          import AppKit
+          let namen = ["sidebar.left","minus.magnifyingglass","1.magnifyingglass","plus.magnifyingglass","pencil.line","highlighter",
+            "rotate.left","rotate.right","rotate.left.fill","rectangle.and.pencil.and.ellipsis","pencil.tip.crop.circle","info","info.circle",
+            "square.and.arrow.up","magnifyingglass","chevron.down","character.cursor.ibeam","rectangle.dashed","rectangle.inset.filled",
+            "inset.filled.rectangle","rectangle.dashed.and.paperclip","pencil.tip","scribble","scribble.variable","square.on.circle",
+            "character.textbox","signature","note","note.text","macwindow","menubar.rectangle","rectangle.topthird.inset.filled",
+            "lineweight","textformat","wand.and.rays","wand.and.sparkles","slider.horizontal.3","rectangle.split.2x1","arrow.up.left.and.arrow.down.right",
+            "person.and.background.dotted","person.and.background.striped.horizontal","photo.badge.checkmark","circle.dashed.rectangle",
+            "quote.bubble","text.bubble","plus.circle","doc.badge.plus","square","circle","line.diagonal","arrow.up.right","printer",
+            "selection.pin.in.out","crop","square.and.pencil","rectangle.portrait","rectangle.portrait.on.rectangle.portrait","list.bullet.indent",
+            "bookmark","checkmark.circle","xmark","trash","arrow.uturn.backward","star","bubble.left","bubble","rectangle.inset.filled.and.person.filled"]
+          var y = 0
+          let w = 1400, zh = 56
+          let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: zh * ((namen.count + 3) / 4), bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+          NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+          NSColor.white.setFill(); NSRect(x: 0, y: 0, width: w, height: rep.pixelsHigh).fill()
+          for (i, n) in namen.enumerated() {
+            let x = (i % 4) * 350; y = rep.pixelsHigh - zh * (i / 4 + 1)
+            let attr: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.black]
+            if let img = NSImage(systemSymbolName: n, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 28, weight: .regular)) {
+              let t = img.copy() as! NSImage; t.isTemplate = false
+              img.draw(in: NSRect(x: CGFloat(x + 8), y: CGFloat(y + 10), width: img.size.width, height: img.size.height))
+              (n as NSString).draw(at: NSPoint(x: x + 60, y: y + 20), withAttributes: attr)
+            } else { ("FEHLT " + n as NSString).draw(at: NSPoint(x: x + 60, y: y + 20), withAttributes: attr) }
+          }
+          NSGraphicsContext.restoreGraphicsState()
+          try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: NSString(string: "~/aus/kandidaten.png").expandingTildeInPath))
+          SWIFT
+          swift $HOME/k.swift
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sf-kandidaten
+          path: ~/aus
+          retention-days: 1

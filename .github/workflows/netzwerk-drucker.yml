@@ -52,7 +52,7 @@ jobs:
             osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $modus" || true
             sleep 3
             i=10
-            for ext in com.apple.Network-Settings.extension com.apple.wifi-settings-extension com.apple.NetworkExtensionSettingsUI.NESettingsUIExtension com.apple.Print-Scanner-Settings.extension; do
+            for ext in com.apple.Network-Settings.extension com.apple.wifi-settings-extension com.apple.NetworkExtensionSettingsUI.NESettingsUIExtension com.apple.Print-Scan-Settings.extension; do
               killall "System Settings" 2>/dev/null || true; sleep 2
               open "x-apple.systempreferences:$ext"; sleep 8
               osascript -e 'tell application "System Events" to tell process "System Settings" to set position of window 1 to {300, 120}' || true
@@ -77,7 +77,7 @@ jobs:
             osascript -e 'tell application "System Events" to key code 53' || true; sleep 2
             # Drucker: Hinzufuegen-Dialog
             killall "System Settings" 2>/dev/null || true; sleep 2
-            open "x-apple.systempreferences:com.apple.Print-Scanner-Settings.extension"; sleep 8
+            open "x-apple.systempreferences:com.apple.Print-Scan-Settings.extension"; sleep 8
             osascript -e 'tell application "System Events" to tell process "System Settings" to set position of window 1 to {300, 120}' || true
             klick "hinzufügen" $HOME/aus/60-hinzu-klick.$name.txt; sleep 6
             screencapture -x $HOME/aus/61-hinzu.$name.png

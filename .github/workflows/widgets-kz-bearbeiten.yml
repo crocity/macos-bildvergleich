@@ -66,6 +66,8 @@ jobs:
           ax() { osa -l JavaScript $HOME/ax.js "$1" > $HOME/aus/$2.ax.txt 2>&1; echo "ax $1 -> $2 ($(wc -l < $HOME/aus/$2.ax.txt) Zeilen)"; }
           fenster() { osa -e "tell application \"System Events\" to tell process \"$1\" to get {name, position, size} of every window" > $HOME/aus/$2.fenster.txt 2>&1; cat $HOME/aus/$2.fenster.txt; }
           klick_text() { P=$(osa -l JavaScript $HOME/finde.js "$1" "$2"); echo "finde $1 '$2' -> $P"; [ -n "$P" ] && cliclick c:$P; [ -n "$P" ]; }
+          prozesse() { osa -e 'tell application "System Events" to get name of every process' | tr ',' '\n' | sed 's/^ //' > $HOME/aus/$1.prozesse.txt; }
+          alle_ax() { prozesse $1; grep -iE 'notif|widget|chrono|dock|windowmanager|controlcenter' $HOME/aus/$1.prozesse.txt | while read p; do ax "$p" "$1-$(echo $p | tr -c 'A-Za-z0-9' _)"; done; }
           EOF
       - name: Grundzustand + Kontextmenue des Schreibtischs
         run: |
@@ -81,34 +83,30 @@ jobs:
       - name: Widgets bearbeiten -> Galerie
         run: |
           . $HOME/f.sh
-          P=$(osa -e 'tell application "System Events" to tell process "Finder" to get {position, size} of (first menu item of menu 1 whose name starts with "Widgets")' | tr -d ' ')
-          echo "menue widgets $P"; IFS=, read X Y B H <<< "$P"
-          if [ -n "$X" ]; then cliclick c:$((X + B / 2)),$((Y + H / 2)); else osa -e 'tell application "System Events" to key code 53'; fi
+          # Menuepunkt "Widgets bearbeiten ..." lag in Lauf 1 bei 782,594 (Rechtsklick bei 700,500)
+          cliclick c:782,594
           sleep 3
           foto 03-galerie
-          ax NotificationCenter 03-galerie-nc
-          fenster NotificationCenter 03-galerie
+          alle_ax 03-galerie
       - name: Widget aus der Galerie hinzufuegen (Klick auf Kalender bzw. erstes Widget)
         run: |
           . $HOME/f.sh
-          klick_text NotificationCenter "Kalender" || klick_text NotificationCenter "Uhr" || true
+          for p in $(grep -iE 'notif|widget|chrono' $HOME/aus/03-galerie.prozesse.txt | tr ' ' '~'); do p=${p//\~/ }
+            klick_text "$p" "Kalender" && break; done
           sleep 2; foto 04-galerie-kalender
-          ax NotificationCenter 04-galerie-kalender-nc
-          # ein Vorschau-Widget anklicken = am Mac hinzufuegen
-          klick_text NotificationCenter "Hinzufügen" || true
+          alle_ax 04-galerie-kalender
+          for p in $(grep -iE 'notif|widget|chrono' $HOME/aus/03-galerie.prozesse.txt | tr ' ' '~'); do p=${p//\~/ }
+            klick_text "$p" "Hinzuf" && break; done
           sleep 3; foto 05-nach-hinzufuegen
-          fenster NotificationCenter 05
           osa -e 'tell application "System Events" to key code 53'; sleep 1
           cliclick c:900,600; sleep 2
           foto 06-schreibtisch-mit-widget
-          fenster NotificationCenter 06
-          ax NotificationCenter 06-schreibtisch-nc
-          ax Finder 06-schreibtisch-finder
+          alle_ax 06-schreibtisch
       - name: Widget ziehen (Video) -- auf die Symbolspalte rechts oben
         run: |
           . $HOME/f.sh
           # Lage des ersten Widget-Fensters lesen
-          P=$(osa -e 'tell application "System Events" to tell process "NotificationCenter" to get {position, size} of window 1' | tr -d ' ')
+          P=$(grep -h -m1 -E '^AX(Window|Group) .*[0-9]+,[0-9]+ [0-9]+x[0-9]+' $HOME/aus/06-schreibtisch-*Notif*.ax.txt $HOME/aus/06-schreibtisch-*Widget*.ax.txt 2>/dev/null | grep -oE '[0-9]+,[0-9]+ [0-9]+x[0-9]+' | head -1 | tr ' x' ',,')
           echo "widget $P"; IFS=, read X Y B H <<< "$P"
           if [ -n "$X" ]; then
             SX=$((X + B / 2)); SY=$((Y + H / 2))
@@ -118,26 +116,22 @@ jobs:
             sleep 0.8; foto 07-ziehen-gehalten
             cliclick du:1700,160; sleep 2
             foto 08-nach-ziehen-rechts-oben
-            fenster NotificationCenter 08
-            ax Finder 08-finder
+            alle_ax 08
             # zweiter Zug in die Mitte, knapp neben ein Raster
-            P=$(osa -e 'tell application "System Events" to tell process "NotificationCenter" to get {position, size} of window 1' | tr -d ' ')
-            IFS=, read X Y B H <<< "$P"; SX=$((X + B / 2)); SY=$((Y + H / 2))
+            SX=1700; SY=160
             cliclick dd:$SX,$SY; for i in $(seq 1 15); do cliclick m:$((SX + (803 - SX) * i / 15)),$((SY + (457 - SY) * i / 15)); sleep 0.1; done
             sleep 0.5; foto 09-mitte-gehalten
             cliclick du:803,457; sleep 2
             foto 10-mitte-losgelassen
-            fenster NotificationCenter 10
+            alle_ax 10
             wait
           fi
       - name: Widget-Kontextmenue (Groesse, Entfernen)
         run: |
           . $HOME/f.sh
-          P=$(osa -e 'tell application "System Events" to tell process "NotificationCenter" to get {position, size} of window 1' | tr -d ' ')
-          IFS=, read X Y B H <<< "$P"
-          if [ -n "$X" ]; then cliclick rc:$((X + B / 2)),$((Y + H / 2)); sleep 1.5; foto 11-widget-kontextmenue; ax NotificationCenter 11-widget-kontextmenue
-            osa -e 'tell application "System Events" to tell process "NotificationCenter" to get name of every menu item of menu 1' > $HOME/aus/11-menuepunkte.txt 2>&1; cat $HOME/aus/11-menuepunkte.txt
-            osa -e 'tell application "System Events" to key code 53'; fi
+          cliclick rc:803,457; sleep 1.5; foto 11-widget-kontextmenue; alle_ax 11
+          osa -e 'tell application "System Events" to key code 53'
+          defaults read com.apple.notificationcenterui > $HOME/aus/defaults-ncui.txt 2>&1
           defaults read com.apple.WindowManager > $HOME/aus/defaults-windowmanager-nachher.txt 2>&1
           ls ~/Library/Containers/com.apple.notificationcenterui/Data/Library/Preferences/ > $HOME/aus/nc-prefs.txt 2>&1 || true
       - name: Kontrollzentrum -> Steuerelemente bearbeiten
@@ -145,13 +139,15 @@ jobs:
           . $HOME/f.sh
           cliclick c:1735,11; sleep 2
           foto 20-kz
-          ax ControlCenter 20-kz
-          klick_text ControlCenter "bearbeiten" || true
-          sleep 3
+          # "Steuerelemente bearbeiten" lag in Lauf 1 bei 1673,530 174x24
+          cliclick c:1760,542; sleep 3
           foto 21-kz-bearbeiten
-          ax ControlCenter 21-kz-bearbeiten
+          alle_ax 21-kz-bearbeiten
           fenster ControlCenter 21
-          ax NotificationCenter 21-kz-bearbeiten-nc
+          # Galerie links scrollen/ansehen, dann ein Element per Rechtsklick (Groesse/Entfernen?)
+          cliclick rc:1684,102; sleep 1.5; foto 22-kz-element-rechtsklick; alle_ax 22
+          osa -e 'tell application "System Events" to key code 53'; sleep 1
+          cliclick m:1684,102; sleep 1.5; foto 23-kz-element-hover
       - name: Dateiliste
         if: always()
         run: ls -la $HOME/aus

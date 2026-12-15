@@ -1,0 +1,143 @@
+# Vorschau (Preview.app) auf macOS 27, Deutsch: Fenster, Werkzeugleiste, Seitenleiste, Markieren-Leiste, Menues,
+# Popover, Drucken, Informationen, Schnellansicht -- Fotos + AX-Baum (Rollen, Beschreibungen, Positionen, Groessen)
+# + deutsche Zeichenketten. Fuer Cloud-OS #Vorschau (15.12.2026). Nur lesen/fotografieren, keine Geheimnisse.
+# Artefakt lebt 1 Tag und wird nach dem Abholen geloescht; Apple-Dateien kommen NIE in dieses Repo.
+name: Vorschau
+on:
+  workflow_dispatch:
+jobs:
+  messen:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash {0}
+    steps:
+      - name: Einrichten (Deutsch, 1920x1080, Testdateien)
+        run: |
+          brew install displayplacer cliclick >/dev/null 2>&1 || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          defaults write -g AppleLocale de_DE
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || true
+          killall Finder Dock SystemUIServer 2>/dev/null; sleep 6
+          mkdir -p $HOME/aus/strings $HOME/test
+          sw_vers > $HOME/aus/sw_vers.txt
+          cat > $HOME/pdf.swift <<'SWIFT'
+          import AppKit
+          let url = URL(fileURLWithPath: NSString(string: "~/test/Testdokument.pdf").expandingTildeInPath)
+          var box = CGRect(x: 0, y: 0, width: 595, height: 842)
+          let ctx = CGContext(url as CFURL, mediaBox: &box, nil)!
+          for n in 1...4 {
+            ctx.beginPDFPage(nil)
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+            ("Seite \(n)" as NSString).draw(at: NSPoint(x: 60, y: 760), withAttributes: [.font: NSFont.boldSystemFont(ofSize: 28)])
+            let t = String(repeating: "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Rechnung, Vertrag, Unterschrift. ", count: 12)
+            (t as NSString).draw(in: NSRect(x: 60, y: 300, width: 475, height: 420), withAttributes: [.font: NSFont.systemFont(ofSize: 13)])
+            NSColor.systemBlue.setFill(); NSBezierPath(rect: NSRect(x: 60, y: 120, width: 200, height: 120)).fill()
+            ctx.endPDFPage()
+          }
+          ctx.closePDF()
+          SWIFT
+          swift $HOME/pdf.swift || true
+          H=$(find "/System/Library/Desktop Pictures" -name "*.heic" | head -1); echo "heic=$H" | tee -a $HOME/aus/sw_vers.txt
+          sips -Z 1600 -s format png "$H" --out $HOME/test/Testbild.png >/dev/null || true
+          ls -la $HOME/test | tee -a $HOME/aus/sw_vers.txt
+          # deutsche Zeichenketten von Preview.app
+          P=/System/Applications/Preview.app/Contents/Resources
+          for f in $(find $P -name "*.loctable" 2>/dev/null); do b=$(basename $f .loctable); plutil -extract de json -o $HOME/aus/strings/$b.de.json $f 2>/dev/null; plutil -extract en json -o $HOME/aus/strings/$b.en.json $f 2>/dev/null; done
+          for f in $(find $P/de.lproj -name "*.strings" 2>/dev/null); do plutil -convert json -o $HOME/aus/strings/de-$(basename $f).json $f 2>/dev/null; done
+          ls $P | head -100 > $HOME/aus/strings/resources-liste.txt; ls $HOME/aus/strings | wc -l
+      - name: Messen
+        run: |
+          cat > $HOME/ax.swift <<'SWIFT'
+          import AppKit
+          import ApplicationServices
+          let arg = CommandLine.arguments
+          guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Preview").first else { print("kein Preview"); exit(1) }
+          let wurzel = AXUIElementCreateApplication(app.processIdentifier)
+          func a(_ e: AXUIElement, _ k: String) -> CFTypeRef? { var v: CFTypeRef?; AXUIElementCopyAttributeValue(e, k as CFString, &v); return v }
+          func s(_ e: AXUIElement, _ k: String) -> String {
+            guard let v = a(e, k) else { return "" }
+            if CFGetTypeID(v) == AXValueGetTypeID() { let av = v as! AXValue; var p = CGPoint.zero; var z = CGSize.zero
+              if AXValueGetValue(av, .cgPoint, &p) { return "\(Int(p.x)),\(Int(p.y))" }
+              if AXValueGetValue(av, .cgSize, &z) { return "\(Int(z.width))x\(Int(z.height))" }; return "?" }
+            if CFGetTypeID(v) == AXUIElementGetTypeID() { return "" }
+            return "\(v)" }
+          func kinder(_ e: AXUIElement) -> [AXUIElement] { (a(e, "AXChildren") as? [AXUIElement]) ?? [] }
+          func dump(_ e: AXUIElement, _ t: Int) {
+            if t > 16 { return }
+            var z = String(repeating: "  ", count: t) + s(e, "AXRole")
+            for k in ["AXSubrole", "AXTitle", "AXDescription", "AXHelp", "AXIdentifier", "AXValue", "AXMenuItemCmdChar", "AXMenuItemCmdModifiers", "AXMenuItemCmdGlyph", "AXEnabled", "AXPosition", "AXSize"] {
+              let v = s(e, k).replacingOccurrences(of: "\n", with: " "); if !v.isEmpty && v.count < 160 { z += " \(k.dropFirst(2))=\(v)" } }
+            print(z); for k in kinder(e) { dump(k, t + 1) } }
+          func finde(_ e: AXUIElement, _ such: String, _ t: Int = 0) -> AXUIElement? {
+            if t > 16 { return nil }
+            let r = s(e, "AXRole")
+            if ["AXButton", "AXMenuButton", "AXRadioButton", "AXCheckBox", "AXPopUpButton", "AXSegment"].contains(r) {
+              for k in ["AXDescription", "AXTitle", "AXHelp", "AXIdentifier"] where s(e, k).localizedCaseInsensitiveContains(such) { return e } }
+            for k in kinder(e) { if let f = finde(k, such, t + 1) { return f } }
+            return nil }
+          let fenster = (a(wurzel, "AXWindows") as? [AXUIElement]) ?? []
+          switch arg[1] {
+          case "fenster": for f in fenster { dump(f, 0) }
+          case "menue": if let m = a(wurzel, "AXMenuBar") { dump(m as! AXUIElement, 0) }
+          case "rahmen": if let f = fenster.first { print(s(f, "AXPosition") + "," + s(f, "AXSize").replacingOccurrences(of: "x", with: ",")) }
+          case "druecke": if let f = fenster.first, let e = finde(f, arg[2]) { print("gedrueckt:", s(e, "AXDescription"), s(e, "AXHelp"), s(e, "AXPosition"), s(e, "AXSize")); AXUIElementPerformAction(e, kAXPressAction as CFString) } else { print("nicht gefunden:", arg[2]) }
+          case "leiste": if let m = a(wurzel, "AXMenuBar") { let k = kinder(m as! AXUIElement); let i = Int(arg[2])!; if i < k.count { print("menue:", s(k[i], "AXTitle")); AXUIElementPerformAction(k[i], kAXPressAction as CFString) } }
+          default: print("?") }
+          SWIFT
+          swiftc -O -o $HOME/ax $HOME/ax.swift 2>&1 | tail -3
+          osa() { perl -e 'alarm shift; exec @ARGV' 15 osascript "$@"; }
+          ax() { perl -e 'alarm shift; exec @ARGV' 30 $HOME/ax "$@"; }
+          n=0
+          foto() { n=$((n+1)); N=$(printf %02d $n)-$1; screencapture -x $HOME/aus/$N.png
+            R=$(ax rahmen); [ -n "$R" ] && screencapture -x -R$R $HOME/aus/$N.fenster.png; echo "$N rahmen=$R" | tee -a $HOME/aus/protokoll.txt; }
+          baum() { ax fenster > $HOME/aus/$(printf %02d $n)-$1.ax.txt 2>&1; }
+          taste() { osa -e "tell application \"System Events\" to keystroke \"$1\" using {$2}"; sleep 1.5; }
+          esc() { osa -e 'tell application "System Events" to key code 53'; sleep 1; }
+          vorn() { osa -e 'tell application "Preview" to activate'; sleep 1; }
+          platz() { osa -e 'tell application "System Events" to tell process "Preview" to set position of window 1 to {300, 120}' \
+                        -e 'tell application "System Events" to tell process "Preview" to set size of window 1 to {1200, 820}'; sleep 1.5; }
+          # --- PDF ---
+          open -a Preview $HOME/test/Testdokument.pdf; sleep 6; vorn; platz
+          foto pdf-start; baum pdf-start
+          ax menue > $HOME/aus/menues.ax.txt 2>&1
+          taste 2 "command down, option down"; foto pdf-miniaturen; baum pdf-miniaturen
+          taste 3 "command down, option down"; foto pdf-inhaltsverzeichnis
+          taste 4 "command down, option down"; foto pdf-markierungen-notizen
+          taste 5 "command down, option down"; foto pdf-lesezeichen
+          taste 6 "command down, option down"; foto pdf-kontaktbogen
+          taste 2 "command down, option down"; sleep 1
+          taste a "command down, shift down"; foto pdf-markieren; baum pdf-markieren
+          for w in Auswahl Skizz Zeichn Form Text Unterschrift Notiz Formstil Rand "Füll" Textstil Hervorheb Drehen Freigabe Teilen Suche Informationen Zoom; do
+            vorn; R=$(ax druecke "$w"); echo "druecke $w -> $R" | tee -a $HOME/aus/protokoll.txt
+            case "$R" in gedrueckt*) sleep 1.5; foto "knopf-$w"; baum "knopf-$w"; esc; esc;; esac
+          done
+          for i in 1 2 3 4 5 6 7 8 9; do vorn; R=$(ax leiste $i); echo "$R" >> $HOME/aus/protokoll.txt; sleep 1.2; foto "menue-$i"; esc; done
+          vorn; taste i "command down"; foto informationen; baum informationen; taste i "command down"
+          vorn; taste p "command down"; sleep 2; foto drucken; baum drucken; esc
+          vorn; taste "+" "command down"; foto zoom-plus; taste "r" "command down"; foto gedreht-rechts; taste "l" "command down"
+          # dunkel
+          osa -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'; sleep 3; vorn
+          foto pdf-dunkel
+          osa -e 'tell application "System Events" to tell appearance preferences to set dark mode to false'; sleep 3
+          # --- Bild ---
+          open -a Preview $HOME/test/Testbild.png; sleep 5; vorn; platz
+          foto bild-start; baum bild-start
+          taste a "command down, shift down"; foto bild-markieren; baum bild-markieren
+          vorn; R=$(ax leiste 6); sleep 1.2; foto bild-menue-werkzeuge; esc
+          # --- Schnellansicht ---
+          osa -e 'tell application "Preview" to quit'; sleep 2
+          (perl -e 'alarm shift; exec @ARGV' 12 qlmanage -p $HOME/test/Testdokument.pdf >/dev/null 2>&1 &) ; sleep 6
+          screencapture -x $HOME/aus/90-schnellansicht-pdf.png
+          (perl -e 'alarm shift; exec @ARGV' 12 qlmanage -p $HOME/test/Testbild.png >/dev/null 2>&1 &) ; sleep 13
+          (perl -e 'alarm shift; exec @ARGV' 10 qlmanage -p $HOME/test/Testbild.png >/dev/null 2>&1 &) ; sleep 5
+          screencapture -x $HOME/aus/91-schnellansicht-bild.png
+          ls $HOME/aus | wc -l
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vorschau
+          path: ~/aus
+          retention-days: 1

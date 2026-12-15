@@ -1,0 +1,128 @@
+# Schreibtisch-Widgets (Widgets bearbeiten, Galerie, Ziehen/Einrasten, Symbole weichen aus) und
+# Kontrollzentrum "Steuerelemente bearbeiten" in macOS 27 -- fuer Cloud-OS (crocity/cloud-os-shell, 15.12.2026).
+# Nur lesen/fotografieren, keine Geheimnisse. Ziele per Bedienbaum (AX) statt geratener Pixel.
+name: Widgets-bearbeiten-2
+on:
+  workflow_dispatch:
+jobs:
+  messen:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash {0}
+    steps:
+      - name: Einrichten (Deutsch, 1920x1080, dunkel, Schreibtisch mit 30 Dateien)
+        run: |
+          brew install displayplacer cliclick >/dev/null 2>&1 || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || true
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
+          mkdir -p $HOME/aus $HOME/Desktop
+          for i in $(seq -w 1 30); do echo $i > "$HOME/Desktop/Datei $i.txt"; done
+          killall Finder Dock SystemUIServer ControlCenter NotificationCenter 2>/dev/null; sleep 8
+          cat > $HOME/ax.js <<'EOF'
+          // AX-Baum eines Prozesses: Rolle | Name | Beschreibung | x,y bxh  (Tiefe begrenzt)
+          function run(argv) {
+            var se = Application('System Events'); var p = se.processes.byName(argv[0]); var aus = [];
+            function geh(e, t) {
+              if (t > 9) return;
+              var z = '';
+              try { z += e.role(); } catch (x) {}
+              try { z += ' | ' + e.name(); } catch (x) { z += ' | ?'; }
+              try { z += ' | ' + e.description(); } catch (x) { z += ' | ?'; }
+              try { var po = e.position(), gr = e.size(); z += ' | ' + po[0] + ',' + po[1] + ' ' + gr[0] + 'x' + gr[1]; } catch (x) {}
+              aus.push('  '.repeat(t) + z);
+              var k = []; try { k = e.uiElements(); } catch (x) {}
+              for (var i = 0; i < k.length && i < 80; i++) geh(k[i], t + 1);
+            }
+            var w = []; try { w = p.windows(); } catch (x) {}
+            for (var i = 0; i < w.length; i++) geh(w[i], 0);
+            return aus.join('\n');
+          }
+          EOF
+          cat > $HOME/finde.js <<'EOF'
+          // Mitte des ersten Elements, dessen Name/Beschreibung den Text enthaelt -> "x,y"
+          function run(argv) {
+            var se = Application('System Events'); var p = se.processes.byName(argv[0]); var s = argv[1];
+            function geh(e, t) {
+              if (t > 9) return null;
+              var n = '', d = '';
+              try { n = e.name() || ''; } catch (x) {} try { d = e.description() || ''; } catch (x) {}
+              if ((n + ' ' + d).indexOf(s) >= 0) { try { var po = e.position(), gr = e.size(); return Math.round(po[0] + gr[0] / 2) + ',' + Math.round(po[1] + gr[1] / 2); } catch (x) {} }
+              var k = []; try { k = e.uiElements(); } catch (x) {}
+              for (var i = 0; i < k.length && i < 80; i++) { var r = geh(k[i], t + 1); if (r) return r; }
+              return null;
+            }
+            var w = []; try { w = p.windows(); } catch (x) {}
+            for (var i = 0; i < w.length; i++) { var r = geh(w[i], 0); if (r) return r; }
+            return '';
+          }
+          EOF
+          cat > $HOME/f.sh <<'EOF'
+          osa() { perl -e 'alarm shift; exec @ARGV' 60 osascript "$@"; }
+          foto() { screencapture -x $HOME/aus/$1.png; echo "foto $1"; }
+          ax() { osa -l JavaScript $HOME/ax.js "$1" > $HOME/aus/$2.ax.txt 2>&1; echo "ax $1 -> $2 ($(wc -l < $HOME/aus/$2.ax.txt) Zeilen)"; }
+          fenster() { osa -e "tell application \"System Events\" to tell process \"$1\" to get {name, position, size} of every window" > $HOME/aus/$2.fenster.txt 2>&1; cat $HOME/aus/$2.fenster.txt; }
+          klick_text() { P=$(osa -l JavaScript $HOME/finde.js "$1" "$2"); echo "finde $1 '$2' -> $P"; [ -n "$P" ] && cliclick c:$P; [ -n "$P" ]; }
+          prozesse() { osa -e 'tell application "System Events" to get name of every process' | tr ',' '\n' | sed 's/^ //' > $HOME/aus/$1.prozesse.txt; }
+          alle_ax() { prozesse $1; grep -iE 'notif|widget|chrono|dock|windowmanager|controlcenter' $HOME/aus/$1.prozesse.txt | while read p; do ax "$p" "$1-$(echo $p | tr -c 'A-Za-z0-9' _)"; done; }
+          EOF
+      - name: Widgets bearbeiten -> Galerie (Menue direkt nach dem Oeffnen anklicken)
+        run: |
+          . $HOME/f.sh
+          osa -e 'tell application "Finder" to activate'; sleep 1
+          cliclick rc:700,500; sleep 1.2
+          cliclick m:782,594; sleep 0.5
+          foto 02-menue-hover
+          cliclick c:782,594
+          sleep 4
+          foto 03-galerie
+          alle_ax 03-galerie
+      - name: Widget aus der Galerie hinzufuegen
+        run: |
+          . $HOME/f.sh
+          for p in $(grep -iE 'notif|widget|chrono' $HOME/aus/03-galerie.prozesse.txt | tr ' ' '~'); do p=${p//\~/ }
+            klick_text "$p" "Kalender" && break; done
+          sleep 2; foto 04-galerie-kalender
+          alle_ax 04-galerie-kalender
+          for p in $(grep -iE 'notif|widget|chrono' $HOME/aus/03-galerie.prozesse.txt | tr ' ' '~'); do p=${p//\~/ }
+            klick_text "$p" "Hinzuf" && break; done
+          sleep 3; foto 05-nach-hinzufuegen
+          alle_ax 05
+          osa -e 'tell application "System Events" to key code 53'; sleep 1
+          cliclick c:900,600; sleep 2
+          foto 06-schreibtisch-mit-widget
+          alle_ax 06-schreibtisch
+      - name: Widget ziehen (Video) -- auf die Symbolspalte rechts oben, dann in die Mitte
+        run: |
+          . $HOME/f.sh
+          P=$(grep -h -E '^AX(Window|Group|Button) .*[0-9]+,[0-9]+ [0-9]+x[0-9]+' $HOME/aus/06-schreibtisch-*.ax.txt 2>/dev/null | grep -vE 'Dock|ControlCenter' | grep -oE '[0-9]+,[0-9]+ [0-9]+x[0-9]+' | awk '{split($2,g,"x"); if (g[1]>100 && g[1]<900) {print; exit}}' | tr ' x' ',,')
+          echo "widget $P"; IFS=, read X Y B H <<< "$P"
+          if [ -n "$X" ]; then
+            SX=$((X + B / 2)); SY=$((Y + H / 2))
+            screencapture -x -V 12 $HOME/aus/07-ziehen.mov &
+            sleep 1
+            cliclick dd:$SX,$SY; for i in $(seq 1 20); do cliclick m:$((SX + (1700 - SX) * i / 20)),$((SY + (160 - SY) * i / 20)); sleep 0.1; done
+            sleep 0.8; foto 07-ziehen-gehalten
+            cliclick du:1700,160; sleep 2
+            foto 08-nach-ziehen-rechts-oben
+            alle_ax 08
+            SX=1700; SY=160
+            cliclick dd:$SX,$SY; for i in $(seq 1 15); do cliclick m:$((SX + (803 - SX) * i / 15)),$((SY + (457 - SY) * i / 15)); sleep 0.1; done
+            sleep 0.5; foto 09-mitte-gehalten
+            cliclick du:803,457; sleep 2
+            foto 10-mitte-losgelassen
+            alle_ax 10
+            wait
+          fi
+          cliclick rc:803,457; sleep 1.5; foto 11-widget-kontextmenue; alle_ax 11
+          osa -e 'tell application "System Events" to key code 53'
+      - name: Hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: widgets-bearbeiten-2
+          path: ~/aus
+          retention-days: 1

@@ -1,0 +1,180 @@
+# App Store + Softwareupdate/Speicher auf macOS 27, Deutsch, hell und dunkel -- Fotos + AX-Baum (mit Schrift).
+# Fuer den Cloud-OS-App-Store (17.12.2026). NICHTS kaufen/laden, kein Apple-Konto anmelden, keine Einstellung aendern:
+# Klicks nur per GENAUEM Namen (Seitenleiste), Dialoge nur oeffnen und mit Esc/Abbrechen schliessen.
+name: App-Store-5
+on:
+  workflow_dispatch:
+jobs:
+  messen:
+    runs-on: xcode-27
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash {0}
+    steps:
+      - name: Einrichten (Deutsch, 1920x1080)
+        run: |
+          brew install displayplacer cliclick >/dev/null 2>&1 || true
+          defaults write -g AppleLanguages -array de-DE en-US
+          defaults write -g AppleLocale de_DE
+          ID=$(displayplacer list | awk -F': ' '/Persistent screen id/{print $2; exit}')
+          displayplacer "id:$ID res:1920x1080 scaling:off" 2>&1 | tail -1 || true
+          killall Finder Dock SystemUIServer 2>/dev/null; sleep 6
+          mkdir -p $HOME/aus; sw_vers > $HOME/aus/sw_vers.txt
+      - name: Messen
+        run: |
+          cat > $HOME/ax.swift <<'SWIFT'
+          import AppKit
+          import ApplicationServices
+          let arg = CommandLine.arguments
+          guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: arg[1]).first else { print("laeuft nicht:", arg[1]); exit(1) }
+          let wurzel = AXUIElementCreateApplication(app.processIdentifier)
+          func a(_ e: AXUIElement, _ k: String) -> CFTypeRef? { var v: CFTypeRef?; AXUIElementCopyAttributeValue(e, k as CFString, &v); return v }
+          func s(_ e: AXUIElement, _ k: String) -> String {
+            guard let v = a(e, k) else { return "" }
+            if CFGetTypeID(v) == AXValueGetTypeID() { let av = v as! AXValue; var p = CGPoint.zero; var z = CGSize.zero
+              if AXValueGetValue(av, .cgPoint, &p) { return "\(Int(p.x)),\(Int(p.y))" }
+              if AXValueGetValue(av, .cgSize, &z) { return "\(Int(z.width))x\(Int(z.height))" }; return "?" }
+            if CFGetTypeID(v) == AXUIElementGetTypeID() { return "" }
+            return "\(v)" }
+          func schrift(_ e: AXUIElement) -> String {
+            guard let n = a(e, "AXNumberOfCharacters") as? Int, n > 0 else { return "" }
+            var r = CFRange(location: 0, length: 1); let rv = AXValueCreate(.cfRange, &r)!
+            var out: CFTypeRef?
+            guard AXUIElementCopyParameterizedAttributeValue(e, "AXAttributedStringForRange" as CFString, rv, &out) == .success,
+                  let at = out as? NSAttributedString, at.length > 0 else { return "" }
+            if let f = at.attribute(NSAttributedString.Key("AXFont"), at: 0, effectiveRange: nil) as? [String: Any] {
+              return " Font=\(f["AXFontName"] ?? "")/\(f["AXFontSize"] ?? "")" }
+            return "" }
+          func kinder(_ e: AXUIElement) -> [AXUIElement] { (a(e, "AXChildren") as? [AXUIElement]) ?? [] }
+          func dump(_ e: AXUIElement, _ t: Int) {
+            if t > 40 { return }
+            var z = String(repeating: "  ", count: t) + s(e, "AXRole")
+            for k in ["AXSubrole", "AXTitle", "AXDescription", "AXHelp", "AXIdentifier", "AXValue", "AXStatusLabel", "AXMenuItemCmdChar", "AXMenuItemCmdModifiers", "AXEnabled", "AXPosition", "AXSize"] {
+              let v = s(e, k).replacingOccurrences(of: "\n", with: " "); if !v.isEmpty && v.count < 160 { z += " \(k.dropFirst(2))=\(v)" } }
+            if ["AXStaticText", "AXHeading", "AXTextField", "AXLink"].contains(s(e, "AXRole")) { z += schrift(e) }
+            print(z); for k in kinder(e) { dump(k, t + 1) } }
+          func name(_ e: AXUIElement) -> [String] { ["AXTitle", "AXDescription", "AXValue"].map { s(e, $0) } }
+          // genauer Name, nie Teilstring -- damit kein "Laden"/"Holen"/"Kaufen" getroffen wird
+          func finde(_ e: AXUIElement, _ such: String, _ rollen: [String], _ t: Int = 0) -> AXUIElement? {
+            if t > 40 { return nil }
+            if rollen.contains(s(e, "AXRole")) && name(e).contains(such) { return e }
+            for k in kinder(e) { if let f = finde(k, such, rollen, t + 1) { return f } }
+            return nil }
+          func mitte(_ e: AXUIElement) -> CGPoint? {
+            var p = CGPoint.zero, z = CGSize.zero
+            guard let pv = a(e, "AXPosition"), let sv = a(e, "AXSize") else { return nil }
+            AXValueGetValue(pv as! AXValue, .cgPoint, &p); AXValueGetValue(sv as! AXValue, .cgSize, &z)
+            return CGPoint(x: p.x + z.width / 2, y: p.y + z.height / 2) }
+          func klick(_ pt: CGPoint) {
+            for typ in [CGEventType.leftMouseDown, .leftMouseUp] {
+              CGEvent(mouseEventSource: nil, mouseType: typ, mouseCursorPosition: pt, mouseButton: .left)?.post(tap: .cghidEventTap); usleep(80000) } }
+          let verboten = ["Laden", "Holen", "Kaufen", "Installieren", "Aktualisieren", "Alle aktualisieren", "Jetzt aktualisieren", "Neu starten", "Anmelden"]
+          let fenster = (a(wurzel, "AXWindows") as? [AXUIElement]) ?? []
+          switch arg[2] {
+          case "fenster": for f in fenster { dump(f, 0) }
+          case "alles": dump(wurzel, 0)
+          case "menue": if let m = a(wurzel, "AXMenuBar") { dump(m as! AXUIElement, 0) }
+          case "rahmen": if let f = fenster.first { print(s(f, "AXPosition") + "," + s(f, "AXSize").replacingOccurrences(of: "x", with: ",")) }
+          case "klick":
+            if verboten.contains(arg[3]) && arg.count < 5 && arg[3] != "Sign In" { print("verboten:", arg[3]); exit(2) }
+            let rollen = ["AXRow", "AXCell", "AXButton", "AXStaticText", "AXRadioButton", "AXLink", "AXTab", "AXOutlineRow"]
+            if let f = fenster.first, let e = finde(f, arg[3], rollen), let m = mitte(e) { print("klick:", arg[3], s(e, "AXRole"), Int(m.x), Int(m.y)); klick(m) } else { print("nicht gefunden:", arg[3]) }
+          case "klickid":
+            func perId(_ e: AXUIElement, _ t: Int = 0) -> AXUIElement? { if t > 40 { return nil }
+              if s(e, "AXIdentifier") == arg[3] { return e }
+              for k in kinder(e) { if let f = perId(k, t + 1) { return f } }; return nil }
+            if let f = fenster.first, let e = perId(f), let m = mitte(e) { print("klickid:", arg[3], Int(m.x), Int(m.y)); klick(m) } else { print("id nicht gefunden:", arg[3]) }
+          case "klickteil":
+            func teil(_ e: AXUIElement, _ t: Int = 0) -> AXUIElement? { if t > 40 { return nil }
+              if s(e, "AXRole") == "AXStaticText" && s(e, "AXValue").hasPrefix(arg[3]) { return e }
+              for k in kinder(e) { if let f = teil(k, t + 1) { return f } }; return nil }
+            if let f = fenster.first, let e = teil(f), let m = mitte(e) { print("klickteil:", s(e, "AXValue"), Int(m.x), Int(m.y)); klick(m) } else { print("teil nicht gefunden:", arg[3]) }
+          case "link":
+            func lk(_ e: AXUIElement, _ t: Int = 0) -> AXUIElement? { if t > 40 { return nil }
+              if s(e, "AXRole") == "AXLink" && s(e, "AXTitle").hasPrefix(arg[3]) { return e }
+              for k in kinder(e) { if let f = lk(k, t + 1) { return f } }; return nil }
+            if let f = fenster.first, let e = lk(f), let pv = a(e, "AXPosition") { var p = CGPoint.zero; AXValueGetValue(pv as! AXValue, .cgPoint, &p)
+              // Symbol oben links im Ergebnis -- weit weg vom Get-Knopf rechts
+              let pt = CGPoint(x: p.x + 22, y: p.y + 22); print("link-symbol:", s(e, "AXTitle").prefix(40), Int(pt.x), Int(pt.y)); klick(pt) } else { print("link nicht gefunden:", arg[3]) }
+          case "hat":
+            func perId2(_ e: AXUIElement, _ t: Int = 0) -> Bool { if t > 40 { return false }
+              if s(e, "AXIdentifier") == arg[3] { return true }
+              return kinder(e).contains { perId2($0, t + 1) } }
+            if let f = fenster.first, perId2(f) { print("ja") } else { print("nein") }
+          case "suchfeld":
+            func such(_ e: AXUIElement, _ t: Int = 0) -> AXUIElement? { if t > 40 { return nil }
+              if s(e, "AXSubrole") == "AXSearchField" || s(e, "AXRole") == "AXSearchField" { return e }
+              for k in kinder(e) { if let f = such(k, t + 1) { return f } }; return nil }
+            if let f = fenster.first, let e = such(f), let m = mitte(e) { print("suchfeld", Int(m.x), Int(m.y)); klick(m) } else { print("kein suchfeld") }
+          case "info":
+            // i-Knopf in der Zeile, die den Text arg[3] traegt: vom Text aufwaerts die naechste Gruppe mit einem Knopf
+            if let f = fenster.first, let t = finde(f, arg[3], ["AXStaticText"]) {
+              var e: AXUIElement = t
+              for _ in 0..<5 {
+                guard let p = a(e, "AXParent") else { break }; e = p as! AXUIElement
+                func knopf(_ x: AXUIElement, _ d: Int = 0) -> AXUIElement? { if d > 4 { return nil }
+                  if s(x, "AXRole") == "AXButton" && !verboten.contains(s(x, "AXTitle")) && !verboten.contains(s(x, "AXDescription")) && !s(x, "AXIdentifier").contains("Install") { return x }
+                  for k in kinder(x) { if let g = knopf(k, d + 1) { return g } }; return nil }
+                if let b = knopf(e) { print("info:", arg[3], s(b, "AXDescription"), s(b, "AXPosition"), s(b, "AXSize")); AXUIElementPerformAction(b, kAXPressAction as CFString); exit(0) } }
+              print("kein knopf bei:", arg[3]) } else { print("text nicht gefunden:", arg[3]) }
+          case "rollen":
+            if let f = fenster.first, let pv = a(f, "AXPosition"), let sv = a(f, "AXSize") {
+              var p = CGPoint.zero, z = CGSize.zero; AXValueGetValue(pv as! AXValue, .cgPoint, &p); AXValueGetValue(sv as! AXValue, .cgSize, &z)
+              let pt = CGPoint(x: p.x + z.width * 0.6, y: p.y + z.height * 0.6)
+              CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: pt, mouseButton: .left)?.post(tap: .cghidEventTap); usleep(200000)
+              for _ in 0..<Int(arg[3])! { let ev = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -100, wheel2: 0, wheel3: 0)!
+                ev.location = pt; ev.post(tap: .cghidEventTap); usleep(30000) } }
+          default: print("?") }
+          SWIFT
+          swiftc -O -o $HOME/ax $HOME/ax.swift 2>&1 | tail -5
+          osa() { perl -e 'alarm shift; exec @ARGV' 15 osascript "$@"; }
+          ax() { perl -e 'alarm shift; exec @ARGV' 60 $HOME/ax "$@"; }
+          AS=com.apple.AppStore; SE=com.apple.systempreferences
+          P=$HOME/aus/protokoll.txt
+          foto() { N=$1-$MODUS; screencapture -x $HOME/aus/$N.png
+            R=$(ax ${2:-$AS} rahmen); [ -n "$R" ] && [ "${R#laeuft}" = "$R" ] && screencapture -x -R$R $HOME/aus/$N.fenster.png
+            ax ${2:-$AS} fenster > $HOME/aus/$N.ax.txt 2>&1; echo "$N rahmen=$R" | tee -a $P; }
+          esc() { osa -e 'tell application "System Events" to key code 53'; sleep 1.5; }
+          tippe() { osa -e "tell application \"System Events\" to keystroke \"$1\""; sleep 1; }
+          eingabe() { osa -e 'tell application "System Events" to key code 36'; sleep 1; }
+          taste() { osa -e "tell application \"System Events\" to keystroke \"$1\" using {$2}"; sleep 1.5; }
+          vorn() { osa -e 'tell application "App Store" to activate'; sleep 1.5; }
+          klick() { vorn; ax $AS klick "$1" | tee -a $P; sleep ${2:-9}; }
+          kid() { vorn; ax $AS klickid "$1" | tee -a $P; sleep ${2:-10}; }
+          runde() {
+            MODUS=$1
+            osa -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $2"; sleep 4
+            open -a "App Store"; sleep 15; osa -e 'tell application "App Store" to quit'; sleep 4; open -a "App Store"; sleep 10
+            for i in 1 2 3 4 5 6 7 8 9 10 11 12; do vorn; [ "$(ax $AS hat AppStore.tabBar.discover)" = ja ] && break
+              ax $AS fenster | grep -q "Welcome to the App Store" && ax $AS klick Continue >> $P
+              ax $AS klick "Erneut versuchen" >> $P; ax $AS klick "Not Now" >> $P; sleep 10; done
+            echo "geladen nach $i" | tee -a $P; ax $AS klick "Not Now" | tee -a $P; sleep 2
+            if [ $MODUS = hell ]; then
+              kid AppStore.tabBar.discover 12; foto 01-entdecken
+              ax $AS rollen 8; sleep 4; foto 01b-entdecken-gerollt
+              kid AppStore.tabBar.create; foto 03-erstellen
+              kid AppStore.tabBar.work; foto 04-arbeiten
+              kid AppStore.tabBar.categories; foto 05-kategorien
+              kid AppStore.tabBar.updates 12; foto 11-updates
+              vorn; osa -e 'tell application "System Events" to tell process "App Store" to click menu bar item 4 of menu bar 1'; sleep 2; screencapture -x $HOME/aus/12b-menue-store-$MODUS.png; esc
+            fi
+            vorn; ax $AS suchfeld | tee -a $P; sleep 1; taste a "command down"; tippe "Pages"; eingabe; sleep 12; foto 06-suche-pages
+            ax $AS link "Pages: Create Documents" | tee -a $P; sleep 14; foto 07-produkt-oben
+            ax $AS rollen 5; sleep 3; foto 08-produkt-mitte1
+            ax $AS rollen 5; sleep 3; foto 08b-produkt-mitte2
+            ax $AS rollen 6; sleep 3; foto 09-produkt-unten
+            ax $AS rollen 8; sleep 3; foto 09b-produkt-unten2
+            ax $AS rollen 40; sleep 3; foto 10-produkt-ende
+            osa -e 'tell application "App Store" to quit'; sleep 3
+          }
+          runde hell false
+          runde dunkel true
+          osa -e 'tell application "System Events" to tell appearance preferences to set dark mode to false'
+          ls $HOME/aus | wc -l
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-store-5
+          path: ~/aus
+          retention-days: 1
